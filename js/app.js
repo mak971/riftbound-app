@@ -603,7 +603,7 @@ function deckCounts(d) {
   for (const [id, n] of Object.entries(d.main)) { const c = BY_ID.get(id); if (c) add(c, n); }
   return byName;
 }
-const mainTotal = (d) => Object.values(d.main).reduce((a, b) => a + b, 0) + (d.championId ? 1 : 0);
+const mainTotal = (d) => Object.values(d.main).reduce((a, b) => a + b, 0) + (d.championId ? 1 : 0) + (d.unknown || []).filter((e) => e.section === 'main' || (e.section === 'champion' && !d.championId)).reduce((a, e) => a + e.n, 0);
 const runeTotal = (d) => Object.values(d.runes).reduce((a, b) => a + b, 0);
 
 function validateDeck(d) {
@@ -611,7 +611,8 @@ function validateDeck(d) {
   const issues = [];
   if (!leg) return ['Choisis une légende.'];
   const champ = BY_ID.get(d.championId);
-  if (!champ) issues.push('Choisis ton champion (unité champion liée à ta légende).');
+  const unk = d.unknown || [];
+  if (!champ && !unk.some((e) => e.section === 'champion')) issues.push('Choisis ton champion (unité champion liée à ta légende).');
   const total = mainTotal(d);
   if (total < 40) issues.push(`Deck principal : ${total} / 40 cartes minimum.`);
   for (const [name, n] of deckCounts(d)) if (n > 3) issues.push(`${name} : ${n} exemplaires (3 maximum).`);
@@ -623,8 +624,10 @@ function validateDeck(d) {
   if (badSig.length) issues.push(`Signature d'un autre champion : ${badSig.map((c) => c.name).join(', ')}.`);
   if (runeTotal(d) !== 12) issues.push(`Runes : ${runeTotal(d)} / 12.`);
   const bf = d.battlefields.map((id) => BY_ID.get(id)).filter(Boolean);
-  if (bf.length !== 3) issues.push(`Champs de bataille : ${bf.length} / 3.`);
-  else if (new Set(bf.map(cardKey)).size < 3) issues.push('Les 3 champs de bataille doivent être différents.');
+  const bfUnk = unk.filter((e) => e.section === 'battlefields').reduce((a, e) => a + e.n, 0);
+  if (unk.length) issues.push(`${unk.length} carte(s) pas encore dans la base (nouveau set ?) : impossible de tout vérifier. Elles seront reconnues après une mise à jour des cartes.`);
+  if (bf.length + bfUnk !== 3) issues.push(`Champs de bataille : ${bf.length + bfUnk} / 3.`);
+  else if (new Set(bf.map(cardKey)).size < bf.length) issues.push('Les 3 champs de bataille doivent être différents.');
   return issues;
 }
 
@@ -639,7 +642,7 @@ function missingCards(d) {
 
 function newDeck(legendId) {
   const leg = BY_ID.get(legendId);
-  const d = { id: Date.now().toString(36), name: `Deck ${baseLegendName(leg.name)}`, legendId, championId: null, battlefields: [], runes: Object.fromEntries(leg.domains.map((x) => [x, 12 / leg.domains.length])), main: {}, notes: '', updatedAt: new Date().toISOString() };
+  const d = { id: Date.now().toString(36), name: `Deck ${baseLegendName(leg.name)}`, legendId, championId: null, battlefields: [], runes: Object.fromEntries(leg.domains.map((x) => [x, 12 / leg.domains.length])), main: {}, side: {}, unknown: [], notes: '', updatedAt: new Date().toISOString() };
   const champs = championsFor(leg);
   if (champs.length === 1) d.championId = champs[0].id;
   decks.push(d); saveDecks();
@@ -651,7 +654,8 @@ const touch = (d) => { d.updatedAt = new Date().toISOString(); saveDecks(); };
 function renderDecks() {
   otherEl.innerHTML = `
     <div class="page">
-      <div class="title-row"><h1>Decks</h1><a class="btn primary" href="#/decks/nouveau" style="display:inline-flex;align-items:center;text-decoration:none">Nouveau deck</a></div>
+      <div class="title-row"><h1>Decks</h1></div>
+      <div class="btn-row"><a class="btn primary" href="#/decks/nouveau" style="display:inline-flex;align-items:center;text-decoration:none">Nouveau deck</a><a class="btn" href="#/decks/import" style="display:inline-flex;align-items:center;text-decoration:none">Importer une liste</a></div>
       ${decks.length ? `<div class="matches">${decks.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((d) => {
         const leg = BY_ID.get(d.legendId), issues = validateDeck(d), miss = missingCards(d).reduce((a, x) => a + x.need, 0);
         return `<a class="stat-line" href="#/deck/${esc(d.id)}" style="text-decoration:none;color:inherit">
@@ -671,22 +675,23 @@ function renderPicker(kind, deck) {
     legend: (c) => c.type === 'Legend',
     battlefield: (c) => c.type === 'Battlefield',
     main: (c) => isMainCard(c) && fitsIdentity(c, leg) && (c.super !== 'Signature' || c.tags.includes(legendTag(leg))),
-  }[kind];
+  }[kind === 'side' ? 'main' : kind];
+  const bagName = kind === 'side' ? 'side' : 'main';
   const words = norm(pickerQ).split(/\s+/).filter(Boolean);
   const list = baseCards(filter).filter((c) => words.every((w) => c._search.includes(w)));
-  if (kind === 'main') list.sort((a, b) => (a.energy ?? 99) - (b.energy ?? 99) || a.name.localeCompare(b.name));
+  if (kind === 'main' || kind === 'side') list.sort((a, b) => (a.energy ?? 99) - (b.energy ?? 99) || a.name.localeCompare(b.name));
   const counts = deck ? deckCounts(deck) : new Map();
-  const title = { legend: 'Choisir une légende', battlefield: 'Choisir un champ de bataille', main: 'Ajouter des cartes' }[kind];
+  const title = { legend: 'Choisir une légende', battlefield: 'Choisir un champ de bataille', main: 'Ajouter des cartes', side: 'Ajouter au sideboard' }[kind];
   const back = deck ? `#/deck/${deck.id}` : '#/decks';
   otherEl.innerHTML = `
     <div class="top">
       <div class="title-row">
         <a class="icon-btn" href="${back}" aria-label="Retour">${icon('back')}</a>
         <h1 style="flex:1;font-size:20px">${title}</h1>
-        ${kind === 'main' ? `<span class="count" id="pkTotal">${mainTotal(deck)} / 40</span>` : ''}
+        ${kind === 'main' ? `<span class="count" id="pkTotal">${mainTotal(deck)} / 40</span>` : kind === 'side' ? '<span class="count" id="pkTotal"></span>' : ''}
       </div>
       <label class="search">${icon('search')}<input id="pq" type="search" placeholder="Nom, texte, mot-clé…" aria-label="Rechercher" value="${esc(pickerQ)}" autocomplete="off"></label>
-      ${kind === 'main' ? `<p class="count" style="margin:0">Seules les cartes de tes domaines (${leg.domains.map((x) => DOMAIN_FR[x]).join(' / ')}) sont proposées.</p>` : ''}
+      ${kind === 'main' || kind === 'side' ? `<p class="count" style="margin:0">Seules les cartes de tes domaines (${leg.domains.map((x) => DOMAIN_FR[x]).join(' / ')}) sont proposées.</p>` : ''}
     </div>
     <div class="list" id="pk">${list.slice(0, 300).map((c) => pickRow(c, kind, deck, counts)).join('') || '<p class="empty">Aucune carte.</p>'}</div>`;
   const q = $('#pq', otherEl);
@@ -699,25 +704,26 @@ function renderPicker(kind, deck) {
       if (kind === 'legend') { const d = newDeck(b.dataset.pick); pickerQ = ''; location.hash = `#/deck/${d.id}`; return; }
       if (kind === 'battlefield') { if (deck.battlefields.length < 3) deck.battlefields.push(b.dataset.pick); touch(deck); pickerQ = ''; location.hash = `#/deck/${deck.id}`; return; }
     }
-    const id = b.dataset.add, v = Math.max(0, (deck.main[id] || 0) + Number(b.dataset.d));
-    if (v) deck.main[id] = v; else delete deck.main[id];
+    const bag = deck[bagName];
+    const id = b.dataset.add, v = Math.max(0, (bag[id] || 0) + Number(b.dataset.d));
+    if (v) bag[id] = v; else delete bag[id];
     touch(deck);
     const c = BY_ID.get(id);
     b.closest('.row-card').outerHTML = pickRow(c, kind, deck, deckCounts(deck));
-    $('#pkTotal', otherEl).textContent = `${mainTotal(deck)} / 40`;
+    if (kind === 'main') $('#pkTotal', otherEl).textContent = `${mainTotal(deck)} / 40`;
   });
 }
 
 function pickRow(c, kind, deck, counts) {
   const have = ownedByName(cardKey(c));
-  const inDeck = kind === 'main' ? (counts.get(cardKey(c)) || 0) : 0;
+  const inDeck = kind === 'main' ? (counts.get(cardKey(c)) || 0) : kind === 'side' ? (deck.side[c.id] || 0) : 0;
   const meta = [c.domains.map((d) => DOMAIN_FR[d] || d).join(' / '), TYPE_FR[c.type], c.super === 'Signature' ? 'Signature' : c.super === 'Champion' ? 'Champion' : null, `${have} possédée${have > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
   const main = `<span class="thumb${c.landscape ? ' land' : ''}" style="background:${domColor(c.domains[0])}">${imgTag(thumbUrl(c), c.img, '')}${c.energy != null ? `<span class="cost">${c.energy}</span>` : ''}</span>
     <span class="row-main"><span class="row-name">${esc(c.name)}</span><span class="row-meta">${esc(meta)}</span>${c.text.length ? `<span class="row-text">${esc(plainRules(c))}</span>` : ''}</span>`;
-  if (kind !== 'main') return `<div class="row-card"><button type="button" class="pick-btn" data-pick="${c.id}">${main}</button></div>`;
+  if (kind !== 'main' && kind !== 'side') return `<div class="row-card"><button type="button" class="pick-btn" data-pick="${c.id}">${main}</button></div>`;
   return `<div class="row-card">${main}
     <span class="stepper">
-      <button type="button" class="round" data-add="${c.id}" data-d="-1" aria-label="Retirer ${esc(c.name)}" ${c.id in deck.main ? '' : 'disabled'}>−</button>
+      <button type="button" class="round" data-add="${c.id}" data-d="-1" aria-label="Retirer ${esc(c.name)}" ${c.id in deck[kind === 'side' ? 'side' : 'main'] ? '' : 'disabled'}>−</button>
       <span class="n ${inDeck > 3 ? 'over' : ''}">${inDeck}</span>
       <button type="button" class="round primary" data-add="${c.id}" data-d="1" aria-label="Ajouter ${esc(c.name)}" ${inDeck >= 3 ? 'disabled' : ''}>+</button>
     </span></div>`;
@@ -728,6 +734,9 @@ function renderDeck(id, sub) {
   if (!d) { location.hash = '#/decks'; return; }
   if (sub === 'ajout') { renderPicker('main', d); return; }
   if (sub === 'bf') { renderPicker('battlefield', d); return; }
+  d.side = d.side || {}; d.unknown = d.unknown || [];
+  if (resolveUnknown(d)) touch(d);
+  if (sub === 'side') { renderPicker('side', d); return; }
   const leg = BY_ID.get(d.legendId);
   const issues = validateDeck(d), miss = missingCards(d);
   const champs = championsFor(leg);
@@ -778,6 +787,12 @@ function renderDeck(id, sub) {
             <span class="stepper"><button type="button" class="round" data-main="${c.id}" data-d="-1" aria-label="Retirer ${esc(c.name)}">−</button><span class="n">${n}</span><button type="button" class="round primary" data-main="${c.id}" data-d="1" aria-label="Ajouter ${esc(c.name)}" ${(counts.get(cardKey(c)) || 0) >= 3 ? 'disabled' : ''}>+</button></span></div>`;
         }).join('')}`).join('')}
       </div>
+      ${d.unknown.length ? `<div class="section warn-box"><h2>Cartes non reconnues</h2><p>Absentes de la base actuelle (sans doute un set plus récent). Elles sont gardées et seront reconnues automatiquement après « Chercher de nouvelles cartes » dans les Réglages, quand la source les aura ajoutées.</p>${d.unknown.map((e, i) => `<div class="deck-line"><span class="cost-s">?</span><span class="deck-card">${esc(e.name)}</span><span class="count">${{ main: 'Deck', side: 'Sideboard', champion: 'Champion', battlefields: 'Champ de bataille', runes: 'Runes' }[e.section] || ''} · ${e.n}</span><button type="button" class="round" data-unkdel="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div>`).join('')}</div>` : ''}
+      <div class="section">
+        <div class="title-row"><h2>Sideboard (${Object.values(d.side).reduce((a, b) => a + b, 0)})</h2><a class="btn" href="#/deck/${d.id}/side" style="display:inline-flex;align-items:center;text-decoration:none">Ajouter</a></div>
+        ${Object.entries(d.side).map(([cid, n]) => ({ c: BY_ID.get(cid), n })).filter((x) => x.c).sort((a, b) => (a.c.energy ?? 99) - (b.c.energy ?? 99)).map(({ c, n }) => `<div class="deck-line"><span class="cost-s">${c.energy ?? ''}</span><a href="#/carte/${c.id}" class="deck-card">${esc(c.name)}</a>
+          <span class="stepper"><button type="button" class="round" data-sidec="${c.id}" data-d="-1" aria-label="Retirer ${esc(c.name)}">−</button><span class="n">${n}</span><button type="button" class="round primary" data-sidec="${c.id}" data-d="1" aria-label="Ajouter ${esc(c.name)}">+</button></span></div>`).join('') || '<p>Aucune carte.</p>'}
+      </div>
       <div class="section">
         <h2>Notes</h2>
         <textarea id="dnotes" rows="3" placeholder="Plan de jeu, mulligan, idées…">${esc(d.notes)}</textarea>
@@ -794,11 +809,13 @@ function renderDeck(id, sub) {
   $('#dnotes', page).addEventListener('change', (e) => { d.notes = e.target.value; touch(d); });
   $('#champ', page)?.addEventListener('change', (e) => { d.championId = e.target.value || null; touch(d); renderDeck(id); });
   page.querySelector('.page').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-rune],[data-bfdel],[data-main],#dcopy,#ddup,#ddel');
+    const b = e.target.closest('[data-rune],[data-bfdel],[data-main],[data-sidec],[data-unkdel],#dcopy,#ddup,#ddel');
     if (!b) return;
     if (b.dataset.rune) { const x = b.dataset.rune; d.runes[x] = Math.max(0, (d.runes[x] || 0) + Number(b.dataset.d)); }
     else if (b.dataset.bfdel) d.battlefields.splice(Number(b.dataset.bfdel), 1);
     else if (b.dataset.main) { const v = Math.max(0, (d.main[b.dataset.main] || 0) + Number(b.dataset.d)); if (v) d.main[b.dataset.main] = v; else delete d.main[b.dataset.main]; }
+    else if (b.dataset.sidec) { const v = Math.max(0, (d.side[b.dataset.sidec] || 0) + Number(b.dataset.d)); if (v) d.side[b.dataset.sidec] = v; else delete d.side[b.dataset.sidec]; }
+    else if (b.dataset.unkdel) d.unknown.splice(Number(b.dataset.unkdel), 1);
     else if (b.id === 'dcopy') { copyDeck(d); return; }
     else if (b.id === 'ddup') { const c = { ...JSON.parse(JSON.stringify(d)), id: Date.now().toString(36), name: `${d.name} (copie)` }; decks.push(c); touch(c); location.hash = `#/deck/${c.id}`; return; }
     else if (b.id === 'ddel') {
@@ -811,12 +828,107 @@ function renderDeck(id, sub) {
 }
 
 async function copyDeck(d) {
-  const leg = BY_ID.get(d.legendId), champ = BY_ID.get(d.championId);
-  const lines = [`# ${d.name}`, `Légende : ${leg?.name || ''}`, `Champion : ${champ?.name || ''}`, '', 'Deck principal :'];
-  for (const [cid, n] of Object.entries(d.main)) { const c = BY_ID.get(cid); if (c) lines.push(`${n} ${c.name}`); }
-  lines.push('', 'Champs de bataille :', ...d.battlefields.map((b) => BY_ID.get(b)?.name || ''), '', 'Runes :', ...Object.entries(d.runes).map(([x, n]) => `${n} ${x} Rune`));
-  try { await navigator.clipboard.writeText(lines.join('\n')); $('#dmsg', otherEl).textContent = 'Liste copiée : tu peux la coller dans un message.'; }
+  try { await navigator.clipboard.writeText(deckToText(d)); $('#dmsg', otherEl).textContent = 'Liste copiée au même format que l\'import : tu peux la coller dans un message.'; }
   catch { $('#dmsg', otherEl).textContent = 'La copie n\'est pas disponible sur cet appareil.'; }
+}
+
+// ---------- Import / export de decklist (format texte « Legend: / Champion: / MainDeck: / Battlefields: / Runes: / Sideboard: ») ----------
+const nameKey = (s) => norm(s).replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*[-,–]\s*/g, ' , ').replace(/[^a-z0-9,!' ]/g, '').replace(/\s+/g, ' ').trim();
+let NAME_INDEX = null;
+function resolveName(name, types) {
+  if (!NAME_INDEX || NAME_INDEX.size === 0 || NAME_INDEX._n !== CARDS.length) {
+    NAME_INDEX = new Map(); NAME_INDEX._n = CARDS.length;
+    for (const c of CARDS) { const k = nameKey(c.name); if (!NAME_INDEX.has(k)) NAME_INDEX.set(k, []); NAME_INDEX.get(k).push(c); }
+  }
+  const all = (NAME_INDEX.get(nameKey(name)) || []).filter((c) => !types || types.includes(c.type));
+  return all.find((c) => !c.variant && !/\(/.test(c.name)) || all.find((c) => !c.variant) || all[0] || null;
+}
+const SECTION_KEYS = { legend: 'legend', champion: 'champion', maindeck: 'main', main: 'main', deck: 'main', battlefields: 'battlefields', battlefield: 'battlefields', runes: 'runes', rune: 'runes', sideboard: 'side' };
+const SECTION_TYPES = { legend: ['Legend'], champion: ['Unit'], main: ['Unit', 'Spell', 'Gear'], battlefields: ['Battlefield'], runes: ['Rune'], side: ['Unit', 'Spell', 'Gear'] };
+
+function parseDecklist(text) {
+  let section = 'main', name = '';
+  const entries = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith('#')) { if (!name) name = line.replace(/^#+\s*/, ''); continue; }
+    const head = line.match(/^([A-Za-zÀ-ÿ ]+):\s*$/);
+    if (head) { section = SECTION_KEYS[norm(head[1]).replace(/\s+/g, '')] || section; continue; }
+    const m = line.match(/^(\d+)\s*x?\s+(.+)$/i);
+    entries.push({ section, n: m ? Number(m[1]) : 1, name: (m ? m[2] : line).trim() });
+  }
+  return { name, entries };
+}
+
+function deckFromText(text) {
+  const { name, entries } = parseDecklist(text);
+  const legEntry = entries.find((e) => e.section === 'legend');
+  const leg = legEntry && resolveName(legEntry.name, ['Legend']);
+  if (!leg) return { error: legEntry ? `Légende inconnue : « ${legEntry.name} ».` : 'La liste doit contenir une section « Legend: » avec ta légende.' };
+  const d = { id: Date.now().toString(36), name: name || `Deck ${baseLegendName(leg.name)}`, legendId: leg.id, championId: null, battlefields: [], runes: {}, main: {}, side: {}, unknown: [], notes: '', updatedAt: new Date().toISOString() };
+  for (const e of entries) placeEntry(d, e);
+  return { deck: d };
+}
+
+// Range une ligne dans le deck ; une carte absente de la base est gardée de côté et reconnue plus tard.
+function placeEntry(d, e) {
+  const c = resolveName(e.name, SECTION_TYPES[e.section] || null) || resolveName(e.name);
+  if (e.section === 'legend') return true;
+  if (!c) { d.unknown.push(e); return false; }
+  if (e.section === 'champion' && !d.championId) { d.championId = c.id; if (e.n > 1) d.main[c.id] = (d.main[c.id] || 0) + e.n - 1; }
+  else if (e.section === 'battlefields') { for (let i = 0; i < e.n; i++) d.battlefields.push(c.id); }
+  else if (e.section === 'runes' || c.type === 'Rune') { const dom = c.domains[0]; d.runes[dom] = (d.runes[dom] || 0) + e.n; }
+  else { const bag = e.section === 'side' ? d.side : d.main; bag[c.id] = (bag[c.id] || 0) + e.n; }
+  return true;
+}
+
+function resolveUnknown(d) {
+  if (!d.unknown?.length) return false;
+  const before = d.unknown;
+  d.unknown = [];
+  for (const e of before) placeEntry(d, e);
+  return d.unknown.length !== before.length;
+}
+
+function deckToText(d) {
+  const leg = BY_ID.get(d.legendId), champ = BY_ID.get(d.championId);
+  const clean = (c) => c.name.replace(/\s*\([^)]*\)\s*$/, '').replace(' - ', ', ');
+  const lines = (bag) => Object.entries(bag).map(([id, n]) => BY_ID.get(id) && `${n} ${clean(BY_ID.get(id))}`).filter(Boolean);
+  const unk = (sec) => (d.unknown || []).filter((e) => e.section === sec).map((e) => `${e.n} ${e.name}`);
+  const bf = new Map();
+  d.battlefields.forEach((id) => { const c = BY_ID.get(id); if (c) bf.set(clean(c), (bf.get(clean(c)) || 0) + 1); });
+  const out = [`# ${d.name}`, '', 'Legend:', leg ? `1 ${clean(leg)}` : '', '', 'Champion:', ...(champ ? [`1 ${clean(champ)}`] : []), ...unk('champion'), '',
+    'MainDeck:', ...lines(d.main), ...unk('main'), '', 'Battlefields:', ...[...bf].map(([n, k]) => `${k} ${n}`), ...unk('battlefields'), '',
+    'Runes:', ...Object.entries(d.runes).filter(([, n]) => n).map(([x, n]) => `${n} ${x} Rune`)];
+  const side = [...lines(d.side || {}), ...unk('side')];
+  if (side.length) out.push('', 'Sideboard:', ...side);
+  return out.join('\n');
+}
+
+function renderImport() {
+  otherEl.innerHTML = `
+    <div class="page">
+      <div class="title-row" style="justify-content:flex-start"><a class="icon-btn" href="#/decks" aria-label="Retour aux decks">${icon('back')}</a><h1>Importer une liste</h1></div>
+      <div class="section">
+        <p>Colle une liste avec les sections Legend:, Champion:, MainDeck:, Battlefields:, Runes: et Sideboard: (une carte par ligne, précédée du nombre d'exemplaires).</p>
+        <textarea id="imptext" rows="14" placeholder="Legend:&#10;1 Master Yi, Wuju Bladesman&#10;&#10;Champion:&#10;1 Master Yi, Tempered&#10;&#10;MainDeck:&#10;3 Charm&#10;…" spellcheck="false" autocapitalize="off"></textarea>
+        <div class="btn-row">
+          <button type="button" class="btn" id="imppaste">Coller</button>
+          <button type="button" class="btn primary" id="impgo">Importer</button>
+        </div>
+        <p id="impmsg" class="count" aria-live="polite"></p>
+      </div>
+    </div>`;
+  $('#imppaste', otherEl).addEventListener('click', async () => {
+    try { $('#imptext', otherEl).value = await navigator.clipboard.readText(); } catch { $('#impmsg', otherEl).textContent = 'Colle la liste directement dans le champ (appui long > Coller).'; }
+  });
+  $('#impgo', otherEl).addEventListener('click', () => {
+    const r = deckFromText($('#imptext', otherEl).value);
+    if (r.error) { $('#impmsg', otherEl).textContent = r.error; return; }
+    decks.push(r.deck); saveDecks();
+    location.hash = `#/deck/${r.deck.id}`;
+  });
 }
 
 // ---------- Duel ----------
@@ -1247,7 +1359,7 @@ function route() {
   else if (page === 'reglages') renderSettings();
   else if (page === 'duel') renderDuel();
   else if (page === 'historique') renderHistory();
-  else if (page === 'decks') { if (arg === 'nouveau') renderPicker('legend', null); else renderDecks(); }
+  else if (page === 'decks') { if (arg === 'nouveau') renderPicker('legend', null); else if (arg === 'import') renderImport(); else renderDecks(); }
   else if (page === 'deck') renderDeck(decodeURIComponent(arg || ''), location.hash.split('/')[3]);
   else if (page === 'collection') { if (arg) renderSet(decodeURIComponent(arg)); else renderCollection(); }
   else if (SOON[page]) otherEl.innerHTML = `<div class="soon"><h1>${SOON[page][0]}</h1><p>${SOON[page][1]}</p><p>Bientôt disponible.</p></div>`;
