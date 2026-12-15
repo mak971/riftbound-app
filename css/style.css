@@ -199,3 +199,17 @@ body.duel-on #view { padding-bottom: 0; }
 .side.compact .score { order: -1; width: 100%; justify-content: center; }
 .side.compact .side-head { gap: 6px; }
 .side.compact .side-name { font-size: 15px; }
+
+/* Illustration de la légende en fond de la zone joueur (rognée, jamais déformée, visage en haut de la carte) */
+.side { position: relative; overflow: hidden; }
+.side > :not(.side-bg) { position: relative; z-index: 1; }
+.side-bg { position: absolute; inset: 0; display: flex; z-index: 0; }
+.side-bg span { flex: 1; min-width: 0; overflow: hidden; position: relative; }
+.side-bg span + span { border-left: 2px solid var(--bg); }
+/* La boîte de l'image dépasse vers le bas : seule la partie illustrée (haut de la carte) reste visible, sans le cadre de texte. */
+.side-bg img { position: absolute; left: 0; top: -2%; width: 100%; height: 155%; object-fit: cover; object-position: 50% 0; display: block; }
+.side-bg::after { content: ""; position: absolute; inset: 0; background: rgba(11, 15, 26, .45); }
+.side.has-bg .side-name, .side.has-bg .score, .side.has-bg .xp, .side.has-bg .side-legend, .side.has-bg .side-wins { text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 12px rgba(0, 0, 0, .6); }
+.side.has-bg .side-legend, .side.has-bg .xp-l, .side.has-bg .of { color: #E8E4DA; }
+.side.has-bg .score-btn:not(.plus), .side.has-bg .xp-btn { background: rgba(11, 15, 26, .7); border-color: rgba(232, 228, 218, .35); }
+.side.has-bg .track { background: rgba(11, 15, 26, .7); }

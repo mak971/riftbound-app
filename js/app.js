@@ -690,9 +690,11 @@ function sideHtml(si, compact) {
   const side = duel.sides[si], pts = duel.cur.pts[si];
   const pct = Math.min(100, (pts / duel.target) * 100);
   const name = sideName(si);
-  return `<section class="side${compact ? ' compact' : ''}${si === 0 ? '' : ' flip'}" aria-label="${esc(name)}">
+  const bg = side.players.map((p) => legendCard(p.legend)).filter(Boolean);
+  return `<section class="side${compact ? ' compact' : ''}${si === 0 ? '' : ' flip'}${bg.length ? ' has-bg' : ''}" aria-label="${esc(name)}">
+    ${bg.length ? `<div class="side-bg" aria-hidden="true">${bg.map((c) => `<span>${imgTag(largeUrl(c), [c.img, thumbUrl(c)], '', false)}</span>`).join('')}</div>` : ''}
     <div class="side-head">
-      <span class="legs">${side.players.map((p) => legendThumb(p.legend)).join('')}</span>
+      ${bg.length ? '' : `<span class="legs">${side.players.map((p) => legendThumb(p.legend)).join('')}</span>`}
       <span class="side-id"><span class="side-name">${esc(name)}</span><span class="side-legend">${esc(side.players.map((p) => p.legend).filter(Boolean).join(' · '))}</span></span>
       ${duel.bestOf > 1 ? `<span class="side-wins" aria-label="Manches gagnées : ${winsOf(si)}">${'●'.repeat(winsOf(si))}${'○'.repeat(Math.max(0, needed() - winsOf(si)))}</span>` : ''}
     </div>
