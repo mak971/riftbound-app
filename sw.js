@@ -1,5 +1,5 @@
 /* Service worker : rend l'appli utilisable hors connexion. */
-const VERSION = 'v8';
+const VERSION = 'v9';
 const SHELL = `rb-shell-${VERSION}`;
 const IMG = 'rb-img-v1';
 const FONTS = 'rb-fonts-v1';
@@ -7,7 +7,7 @@ const SHELL_FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'manifest
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

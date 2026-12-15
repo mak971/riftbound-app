@@ -889,7 +889,7 @@ function renderDuelSetup() {
   const sideTitle = (si) => d.mode === '2v2' ? (si === 0 ? 'Mon équipe' : 'Équipe adverse') : si === 0 ? 'Moi' : (m.sides.length > 2 ? `Adversaire ${si}` : 'Adversaire');
   otherEl.innerHTML = `
     <form class="page" id="duelForm" autocomplete="off">
-      <h1>Duel</h1>
+      <div class="title-row"><h1>Duel</h1><a class="btn" href="#/historique" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Historique</a></div>
       <div class="section">
         <h2>Mode de jeu</h2>
         <div class="chips" style="flex-wrap:wrap">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="chip${k === d.mode ? ' on' : ''}" data-mode="${k}" aria-pressed="${k === d.mode}">${v.label}</button>`).join('')}</div>
@@ -1153,7 +1153,7 @@ function renderHistory() {
   }
   otherEl.innerHTML = `
     <div class="page">
-      <h1>Historique</h1>
+      <div class="title-row" style="justify-content:flex-start"><a class="icon-btn" href="#/duel" aria-label="Retour au duel">${icon('back')}</a><h1>Historique</h1></div>
       ${all.length ? `<div class="stats">
         <div class="stat"><span class="big">${ms.length}</span><span>match${ms.length > 1 ? 's' : ''}</span></div>
         <div class="stat"><span class="big">${total ? total.w : 0}–${total ? total.l : 0}</span><span>victoires – défaites</span></div>
@@ -1233,7 +1233,7 @@ const SOON = {
 let listDirty = false;
 function route() {
   const [, page = 'cartes', arg] = location.hash.split('/');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page === 'deck' ? 'decks' : page)));
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' ? 'duel' : page)));
   if (page !== 'duel') document.body.classList.remove('duel-on');
   if (page === 'cartes') {
     otherEl.hidden = true; listEl.hidden = false;
@@ -1275,5 +1275,9 @@ async function start() {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // Quand une nouvelle version est installée, on recharge une fois pour que tous les fichiers soient à jour ensemble.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
 }
 start();
