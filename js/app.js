@@ -810,10 +810,139 @@ function finishMatch() {
       ${sides.map((s, si) => `<div class="player">${s.players.map((pl) => legendThumb(pl.legend)).join('')}<div class="player-fields"><strong>${esc(s.players.map((pl) => pl.name).join(' & '))}</strong><span class="count">${esc(s.players.map((pl) => pl.legend || 'Légende non renseignée').join(' · '))}</span></div><span class="big-num">${w[si]}</span></div>`).join('')}
       <p>${record.games.map((g, i) => `Manche ${i + 1} : ${g.pts.join(' – ')}${g.conceded ? ' (abandon)' : ''}`).join('<br>')}</p>
     </div>
-    <p class="count">Match enregistré. L'historique et l'analyse des matchups arriveront avec une prochaine fonction.</p>
+    <p class="count">Match enregistré dans l'<a href="#/historique">historique</a>.</p>
     <button type="button" class="btn primary big" id="again">Nouveau duel</button>
   </div>`;
   $('#again', otherEl).addEventListener('click', renderDuel);
+}
+
+// ---------- Historique des matchs ----------
+const histState = Object.assign({ view: 'list', myLegend: '', oppLegend: '', opponent: '', mode: '' }, store.get('rb.histState', {}));
+let openMatch = null;
+let confirmDelete = null;
+
+// Ramène tous les matchs au même format (les tout premiers matchs 1v1 avaient un format plus simple).
+function normMatch(m) {
+  const sides = m.sides || [{ players: [m.me] }, { players: [m.opp] }];
+  const games = (m.games || []).map((g) => g.pts ? g : { winner: g.winner === 'me' ? 0 : 1, pts: [g.me, g.opp], conceded: g.conceded });
+  const wins = m.wins || sides.map((_, si) => games.filter((g) => g.winner === si).length);
+  const opponents = sides.slice(1).flatMap((s) => s.players);
+  const partner = sides[0].players[1] || null;
+  return { ...m, mode: m.mode || '1v1', sides, games, wins, opponents, partner, myLegend: sides[0].players[0].legend || '' };
+}
+const allMatches = () => store.get('rb.matches', []).map(normMatch).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+const RESULT_FR = { win: 'Victoire', loss: 'Défaite', draw: 'Égalité' };
+const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
+const uniqSorted = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+function filterMatches(ms) {
+  return ms.filter((m) =>
+    (!histState.myLegend || m.myLegend === histState.myLegend) &&
+    (!histState.oppLegend || m.opponents.some((p) => p.legend === histState.oppLegend)) &&
+    (!histState.opponent || m.opponents.some((p) => p.name === histState.opponent)) &&
+    (!histState.mode || m.mode === histState.mode));
+}
+
+function statRows(ms, keysOf) {
+  const map = new Map();
+  for (const m of ms) {
+    for (const k of new Set(keysOf(m))) {
+      const r = map.get(k) || { key: k, n: 0, w: 0, l: 0, d: 0 };
+      r.n++; r[m.result === 'win' ? 'w' : m.result === 'loss' ? 'l' : 'd']++;
+      map.set(k, r);
+    }
+  }
+  // Les matchups les plus difficiles d'abord : taux de victoire le plus bas, puis le plus de matchs.
+  return [...map.values()].map((r) => ({ ...r, rate: r.n ? r.w / r.n : 0 })).sort((a, b) => a.rate - b.rate || b.n - a.n);
+}
+
+function renderHistory() {
+  const all = allMatches();
+  const ms = filterMatches(all);
+  const sel = (id, label, values, cur) => `<label class="field"><span>${label}</span><select id="${id}"><option value="">Tous</option>${values.map((v) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+  const views = [['list', 'Matchs'], ['myLegend', 'Mes légendes'], ['oppLegend', 'Légendes adverses'], ['opponent', 'Adversaires']];
+  const total = statRows(ms, () => ['all'])[0];
+  const nFilters = ['myLegend', 'oppLegend', 'opponent', 'mode'].filter((k) => histState[k]).length;
+  let body;
+  if (!all.length) body = '<p class="empty">Aucun match enregistré pour l\'instant. Lance un duel depuis l\'onglet Duel : le résultat arrivera ici automatiquement.</p>';
+  else if (!ms.length) body = '<p class="empty">Aucun match ne correspond à ces filtres.</p>';
+  else if (histState.view === 'list') body = `<div class="matches">${ms.map(matchHtml).join('')}</div>`;
+  else {
+    const keysOf = { myLegend: (m) => [m.myLegend || 'Légende non renseignée'], oppLegend: (m) => m.opponents.map((p) => p.legend || 'Légende non renseignée'), opponent: (m) => m.opponents.map((p) => p.name) }[histState.view];
+    const rows = statRows(ms, keysOf);
+    body = `<p class="count">Classé du plus difficile au plus facile. Touche une ligne pour voir les matchs.</p><div class="matches">${rows.map((r) => `
+      <button type="button" class="stat-line" data-drill="${esc(r.key)}">
+        ${histState.view === 'opponent' ? '' : legendThumb(r.key)}
+        <span class="stat-main"><span class="stat-name">${esc(r.key)}</span><span class="count">${r.n} match${r.n > 1 ? 's' : ''} · ${r.w} V · ${r.l} D${r.d ? ` · ${r.d} É` : ''}</span>
+        <span class="bar" aria-hidden="true"><span style="width:${Math.round(r.rate * 100)}%"></span></span></span>
+        <span class="rate ${r.rate < 0.5 ? 'bad' : ''}">${Math.round(r.rate * 100)}%</span>
+      </button>`).join('')}</div>`;
+  }
+  otherEl.innerHTML = `
+    <div class="page">
+      <h1>Historique</h1>
+      ${all.length ? `<div class="stats">
+        <div class="stat"><span class="big">${ms.length}</span><span>match${ms.length > 1 ? 's' : ''}</span></div>
+        <div class="stat"><span class="big">${total ? total.w : 0}–${total ? total.l : 0}</span><span>victoires – défaites</span></div>
+        <div class="stat"><span class="big">${total ? Math.round(total.rate * 100) : 0}%</span><span>de victoires</span></div>
+      </div>
+      <div class="chips" style="flex-wrap:wrap">${views.map(([k, l]) => `<button type="button" class="chip${histState.view === k ? ' on' : ''}" data-view="${k}" aria-pressed="${histState.view === k}">${l}</button>`).join('')}</div>
+      <details class="section" ${nFilters ? 'open' : ''}>
+        <summary>Filtres${nFilters ? ` (${nFilters})` : ''}</summary>
+        ${sel('f-myLegend', 'Ma légende', uniqSorted(all.map((m) => m.myLegend)), histState.myLegend)}
+        ${sel('f-oppLegend', 'Légende adverse', uniqSorted(all.flatMap((m) => m.opponents.map((p) => p.legend))), histState.oppLegend)}
+        ${sel('f-opponent', 'Adversaire', uniqSorted(all.flatMap((m) => m.opponents.map((p) => p.name))), histState.opponent)}
+        ${sel('f-mode', 'Mode', uniqSorted(all.map((m) => m.mode)), histState.mode)}
+        ${nFilters ? '<button type="button" class="btn" id="f-reset">Effacer les filtres</button>' : ''}
+      </details>` : ''}
+      ${body}
+    </div>`;
+  const page = otherEl.firstElementChild;
+  page.addEventListener('change', (e) => {
+    const k = e.target.id?.startsWith('f-') && e.target.id.slice(2);
+    if (k) { histState[k] = e.target.value; store.set('rb.histState', histState); renderHistory(); }
+  });
+  page.addEventListener('click', onHistoryClick);
+}
+
+function onHistoryClick(e) {
+  const b = e.target.closest('[data-view],[data-drill],[data-open],[data-del],#f-reset');
+  if (!b) return;
+  if (b.id === 'f-reset') Object.assign(histState, { myLegend: '', oppLegend: '', opponent: '', mode: '' });
+  else if (b.dataset.view) histState.view = b.dataset.view;
+  else if (b.dataset.drill != null) { histState[histState.view] = b.dataset.drill.includes('non renseignée') ? '' : b.dataset.drill; histState.view = 'list'; }
+  else if (b.dataset.open) openMatch = openMatch === b.dataset.open ? null : b.dataset.open;
+  else if (b.dataset.del) {
+    if (confirmDelete !== b.dataset.del) { confirmDelete = b.dataset.del; b.textContent = 'Touche encore pour supprimer'; setTimeout(() => { confirmDelete = null; }, 4000); return; }
+    store.set('rb.matches', store.get('rb.matches', []).filter((m) => m.id !== b.dataset.del));
+    confirmDelete = null; openMatch = null;
+  }
+  store.set('rb.histState', histState);
+  renderHistory();
+}
+
+function matchHtml(m) {
+  const me = m.sides[0].players.map((p) => p.name).join(' & ');
+  const opp = m.sides.slice(1).map((s) => s.players.map((p) => p.name).join(' & ')).join(' · ');
+  const open = openMatch === m.id;
+  return `<article class="match ${m.result}">
+    <button type="button" class="match-head" data-open="${esc(m.id)}" aria-expanded="${open}">
+      <span class="legs">${legendThumb(m.myLegend)}</span>
+      <span class="match-main">
+        <span class="match-title"><span class="res">${RESULT_FR[m.result] || ''}</span> ${m.wins.join('–')} <span class="count">· ${esc(MODES[m.mode]?.label || m.mode)}</span></span>
+        <span class="count">contre ${esc(opp)}</span>
+        <span class="count">${esc(fmtDate(m.date))}</span>
+      </span>
+      <span class="legs">${m.opponents.map((p) => legendThumb(p.legend)).join('')}</span>
+    </button>
+    ${open ? `<div class="match-body">
+      <p><strong>${esc(me)}</strong> : ${esc(m.sides[0].players.map((p) => p.legend || 'légende non renseignée').join(' · '))}</p>
+      ${m.sides.slice(1).map((s) => `<p><strong>${esc(s.players.map((p) => p.name).join(' & '))}</strong> : ${esc(s.players.map((p) => p.legend || 'légende non renseignée').join(' · '))}</p>`).join('')}
+      <p>${m.games.map((g, i) => `Manche ${i + 1} : ${g.pts.join(' – ')}${g.conceded ? ' (abandon)' : ''}`).join('<br>') || 'Aucune manche jouée'}</p>
+      <p class="count">Decklist : ${m.deckId ? esc(m.deckId) : 'pas encore disponible (arrivera avec les decklists)'}</p>
+      <button type="button" class="btn danger" data-del="${esc(m.id)}">Supprimer ce match</button>
+    </div>` : ''}
+  </article>`;
 }
 
 // ---------- Pages à venir ----------
@@ -838,6 +967,7 @@ function route() {
   if (page === 'carte') renderDetail(arg);
   else if (page === 'reglages') renderSettings();
   else if (page === 'duel') renderDuel();
+  else if (page === 'historique') renderHistory();
   else if (page === 'collection') { if (arg) renderSet(decodeURIComponent(arg)); else renderCollection(); }
   else if (SOON[page]) otherEl.innerHTML = `<div class="soon"><h1>${SOON[page][0]}</h1><p>${SOON[page][1]}</p><p>Bientôt disponible.</p></div>`;
   else { location.hash = '#/cartes'; return; }
