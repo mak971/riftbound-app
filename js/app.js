@@ -560,11 +560,31 @@ function tileHtml(c) {
 }
 
 // ---------- Duel ----------
-// Format standard 1v1 : 8 points pour gagner (2v2 : 11). L'XP repart de 0 à chaque partie.
-const duelPrefs = Object.assign({ me: 'Moi', myLegend: '', target: 8, bestOf: 3 }, store.get('rb.duelPrefs', {}));
+// Règles officielles : 1v1 et chacun pour soi (3 ou 4 joueurs) = 8 points ; 2v2 = 11 points par équipe.
+// L'XP est propre à chaque joueur et repart de 0 à chaque partie.
+const MODES = {
+  '1v1': { label: '1v1', target: 8, sides: [['Moi'], ['Adversaire']] },
+  '1v1v1': { label: '1v1v1', target: 8, sides: [['Moi'], ['Adversaire 1'], ['Adversaire 2']] },
+  '1v1v1v1': { label: '1v1v1v1', target: 8, sides: [['Moi'], ['Adversaire 1'], ['Adversaire 2'], ['Adversaire 3']] },
+  '2v2': { label: '2v2', target: 11, sides: [['Moi', 'Partenaire'], ['Adversaire 1', 'Adversaire 2']] },
+};
+const duelPrefs = Object.assign({ me: 'Moi', myLegend: '', mode: '1v1', bestOf: 1, target: null }, store.get('rb.duelPrefs', {}));
 let duel = store.get('rb.duel', null);
+if (duel && !duel.sides) duel = null; // ancienne version
+let setupDraft = null;
 const saveDuel = () => store.set('rb.duel', duel);
-const legendNames = () => [...new Set(CARDS.filter((c) => c.type === 'Legend').map((c) => c.name.replace(/\s*\([^)]*\)\s*$/, '')))].sort();
+const baseLegendName = (n) => n.replace(/\s*\([^)]*\)\s*$/, '');
+const legendNames = () => [...new Set(CARDS.filter((c) => c.type === 'Legend').map((c) => baseLegendName(c.name)))].sort();
+function legendCard(name) {
+  if (!name) return null;
+  const n = norm(name);
+  const all = CARDS.filter((c) => c.type === 'Legend' && norm(baseLegendName(c.name)) === n);
+  return all.find((c) => !c.variant && !/\(/.test(c.name)) || all.find((c) => !c.variant) || all[0] || null;
+}
+const legendThumb = (name, cls = 'leg') => {
+  const c = legendCard(name);
+  return `<span class="${cls}" style="background:${domColor(c?.domains[0])}">${c ? imgTag(thumbUrl(c), c.img, '') : ''}</span>`;
+};
 let wakeLock = null;
 async function keepAwake(on) {
   try {
@@ -581,95 +601,146 @@ function renderDuel() {
   renderDuelBoard();
 }
 
+function newDraft(mode) {
+  const prev = setupDraft;
+  const m = MODES[mode];
+  const sides = m.sides.map((names, si) => names.map((n, pi) => {
+    const old = prev?.sides?.[si]?.[pi];
+    if (si === 0 && pi === 0) return { name: old?.name ?? duelPrefs.me, legend: old?.legend ?? duelPrefs.myLegend };
+    return { name: old?.name || '', legend: old?.legend || '', placeholder: n };
+  }));
+  return { mode, sides, bestOf: prev?.bestOf ?? duelPrefs.bestOf, target: m.target };
+}
+
 function renderDuelSetup() {
+  if (!setupDraft) setupDraft = newDraft(MODES[duelPrefs.mode] ? duelPrefs.mode : '1v1');
+  const d = setupDraft, m = MODES[d.mode];
   const legends = legendNames().map((n) => `<option value="${esc(n)}"></option>`).join('');
+  const playerHtml = (p, si, pi) => `
+    <div class="player">
+      ${legendThumb(p.legend, 'leg leg-lg')}
+      <div class="player-fields">
+        <label class="field"><span>${si === 0 && pi === 0 ? 'Mon nom' : 'Nom'}</span><input data-si="${si}" data-pi="${pi}" data-k="name" value="${esc(p.name)}" placeholder="${esc(p.placeholder || '')}" maxlength="24"></label>
+        <label class="field"><span>Légende</span><input data-si="${si}" data-pi="${pi}" data-k="legend" list="legends" value="${esc(p.legend)}" placeholder="Choisir une légende"></label>
+      </div>
+    </div>`;
+  const sideTitle = (si) => d.mode === '2v2' ? (si === 0 ? 'Mon équipe' : 'Équipe adverse') : si === 0 ? 'Moi' : (m.sides.length > 2 ? `Adversaire ${si}` : 'Adversaire');
   otherEl.innerHTML = `
     <form class="page" id="duelForm" autocomplete="off">
       <h1>Duel</h1>
       <div class="section">
-        <h2>Moi</h2>
-        <label class="field"><span>Nom</span><input name="me" value="${esc(duelPrefs.me)}" maxlength="24" required></label>
-        <label class="field"><span>Ma légende</span><input name="myLegend" list="legends" value="${esc(duelPrefs.myLegend)}" placeholder="Ex. Jinx - Loose Cannon"></label>
+        <h2>Mode de jeu</h2>
+        <div class="chips" style="flex-wrap:wrap">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="chip${k === d.mode ? ' on' : ''}" data-mode="${k}" aria-pressed="${k === d.mode}">${v.label}</button>`).join('')}</div>
+        <p>${d.mode === '2v2' ? '2 équipes de 2 joueurs : la première équipe à 11 points gagne. Chaque joueur garde son XP.' : `Chacun pour soi : le premier à 8 points gagne.`}</p>
       </div>
-      <div class="section">
-        <h2>Adversaire</h2>
-        <label class="field"><span>Nom</span><input name="opp" value="" maxlength="24" placeholder="Adversaire"></label>
-        <label class="field"><span>Sa légende</span><input name="oppLegend" list="legends" value="" placeholder="Pour suivre tes matchups"></label>
-      </div>
+      ${d.sides.map((players, si) => `<div class="section"><h2>${sideTitle(si)}</h2>${players.map((p, pi) => playerHtml(p, si, pi)).join('')}</div>`).join('')}
       <div class="section">
         <h2>Format</h2>
-        <div class="chips" style="flex-wrap:wrap" role="radiogroup" aria-label="Format">
-          <label class="chip radio"><input type="radio" name="bestOf" value="1" ${duelPrefs.bestOf === 1 ? 'checked' : ''}> Une partie</label>
-          <label class="chip radio"><input type="radio" name="bestOf" value="3" ${duelPrefs.bestOf === 3 ? 'checked' : ''}> Match en 3 manches (BO3)</label>
+        <div class="chips" style="flex-wrap:wrap">
+          <button type="button" class="chip${d.bestOf === 1 ? ' on' : ''}" data-bo="1" aria-pressed="${d.bestOf === 1}">Une partie</button>
+          <button type="button" class="chip${d.bestOf === 3 ? ' on' : ''}" data-bo="3" aria-pressed="${d.bestOf === 3}">Match en 3 manches (BO3)</button>
         </div>
-        <label class="field"><span>Points pour gagner</span><input name="target" type="number" inputmode="numeric" min="1" max="30" value="${duelPrefs.target}"></label>
+        <label class="field"><span>Points pour gagner (règle officielle : ${m.target})</span><input id="target" type="number" inputmode="numeric" min="1" max="30" value="${d.target}"></label>
       </div>
       <datalist id="legends">${legends}</datalist>
       <button class="btn primary big" type="submit">Commencer</button>
     </form>`;
-  $('#duelForm', otherEl).addEventListener('submit', (e) => {
+  const form = $('#duelForm', otherEl);
+  form.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'target') { d.target = Math.max(1, Number(t.value) || m.target); return; }
+    if (!t.dataset.k) return;
+    d.sides[t.dataset.si][t.dataset.pi][t.dataset.k] = t.value;
+    if (t.dataset.k === 'legend') {
+      const box = t.closest('.player').querySelector('.leg');
+      box.outerHTML = legendThumb(t.value, 'leg leg-lg');
+    }
+  });
+  form.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode],[data-bo]');
+    if (!b) return;
+    if (b.dataset.mode) setupDraft = newDraft(b.dataset.mode);
+    else d.bestOf = Number(b.dataset.bo);
+    renderDuelSetup();
+  });
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const f = new FormData(e.target);
-    Object.assign(duelPrefs, { me: f.get('me').trim() || 'Moi', myLegend: f.get('myLegend').trim(), target: Math.max(1, Number(f.get('target')) || 8), bestOf: Number(f.get('bestOf')) || 1 });
+    const me = d.sides[0][0];
+    Object.assign(duelPrefs, { me: me.name.trim() || 'Moi', myLegend: me.legend.trim(), mode: d.mode, bestOf: d.bestOf });
     store.set('rb.duelPrefs', duelPrefs);
     duel = {
-      startedAt: new Date().toISOString(), target: duelPrefs.target, bestOf: duelPrefs.bestOf,
-      me: { name: duelPrefs.me, legend: duelPrefs.myLegend }, opp: { name: f.get('opp').trim() || 'Adversaire', legend: f.get('oppLegend').trim() },
-      games: [], cur: { me: { pts: 0, xp: 0 }, opp: { pts: 0, xp: 0 } }, undo: [],
+      startedAt: new Date().toISOString(), mode: d.mode, target: d.target, bestOf: d.bestOf,
+      sides: d.sides.map((players) => ({ players: players.map((p) => ({ name: p.name.trim() || p.placeholder || 'Moi', legend: legendCard(p.legend) ? baseLegendName(legendCard(p.legend).name) : p.legend.trim() })) })),
+      games: [], undo: [],
     };
+    duel.cur = freshGame();
+    setupDraft = null;
     saveDuel();
     renderDuel();
   });
 }
 
-const wins = (who) => duel.games.filter((g) => g.winner === who).length;
+const freshGame = () => ({ pts: duel.sides.map(() => 0), xp: duel.sides.map((s) => s.players.map(() => 0)) });
+const sideName = (si) => duel.sides[si].players.map((p) => p.name).join(' & ');
+const winsOf = (si) => duel.games.filter((g) => g.winner === si).length;
 const needed = () => Math.floor(duel.bestOf / 2) + 1;
-const matchOver = () => wins('me') >= needed() || wins('opp') >= needed();
+const matchOver = () => duel.sides.some((_, si) => winsOf(si) >= needed());
 
-function sideHtml(who) {
-  const p = duel[who], s = duel.cur[who];
-  const pct = Math.min(100, (s.pts / duel.target) * 100);
-  return `<section class="side side-${who}" aria-label="${esc(p.name)}">
-    <div class="side-head"><span class="side-name">${esc(p.name)}</span><span class="side-legend">${esc(p.legend || '')}</span><span class="side-wins" aria-label="Manches gagnées">${'●'.repeat(wins(who))}${'○'.repeat(Math.max(0, needed() - wins(who)))}</span></div>
+function sideHtml(si, compact) {
+  const side = duel.sides[si], pts = duel.cur.pts[si];
+  const pct = Math.min(100, (pts / duel.target) * 100);
+  const name = sideName(si);
+  return `<section class="side${compact ? ' compact' : ''}${si === 0 ? '' : ' flip'}" aria-label="${esc(name)}">
+    <div class="side-head">
+      <span class="legs">${side.players.map((p) => legendThumb(p.legend)).join('')}</span>
+      <span class="side-id"><span class="side-name">${esc(name)}</span><span class="side-legend">${esc(side.players.map((p) => p.legend).filter(Boolean).join(' · '))}</span></span>
+      ${duel.bestOf > 1 ? `<span class="side-wins" aria-label="Manches gagnées : ${winsOf(si)}">${'●'.repeat(winsOf(si))}${'○'.repeat(Math.max(0, needed() - winsOf(si)))}</span>` : ''}
+    </div>
     <div class="score-row">
-      <button type="button" class="score-btn" data-act="pts" data-who="${who}" data-d="-1" aria-label="Retirer un point à ${esc(p.name)}">−</button>
-      <div class="score" aria-live="polite"><span class="pts">${s.pts}</span><span class="of">/ ${duel.target}</span></div>
-      <button type="button" class="score-btn plus" data-act="pts" data-who="${who}" data-d="1" aria-label="Ajouter un point à ${esc(p.name)}">+</button>
+      <button type="button" class="score-btn" data-act="pts" data-si="${si}" data-d="-1" aria-label="Retirer un point à ${esc(name)}">−</button>
+      <div class="score" aria-live="polite"><span class="pts">${pts}</span><span class="of">/ ${duel.target}</span></div>
+      <button type="button" class="score-btn plus" data-act="pts" data-si="${si}" data-d="1" aria-label="Ajouter un point à ${esc(name)}">+</button>
     </div>
     <div class="track"><div style="width:${pct}%"></div></div>
-    <div class="xp-row">
-      <button type="button" class="xp-btn" data-act="xp" data-who="${who}" data-d="-1" aria-label="Retirer 1 XP à ${esc(p.name)}">−</button>
-      <span class="xp"><span class="xp-l">XP</span> ${s.xp}</span>
-      <button type="button" class="xp-btn" data-act="xp" data-who="${who}" data-d="1" aria-label="Ajouter 1 XP à ${esc(p.name)}">+</button>
+    <div class="xp-rows">${side.players.map((p, pi) => `
+      <div class="xp-row">
+        <button type="button" class="xp-btn" data-act="xp" data-si="${si}" data-pi="${pi}" data-d="-1" aria-label="Retirer 1 XP à ${esc(p.name)}">−</button>
+        <span class="xp"><span class="xp-l">${side.players.length > 1 ? esc(p.name) : 'XP'}</span> ${duel.cur.xp[si][pi]}</span>
+        <button type="button" class="xp-btn" data-act="xp" data-si="${si}" data-pi="${pi}" data-d="1" aria-label="Ajouter 1 XP à ${esc(p.name)}">+</button>
+      </div>`).join('')}
     </div>
   </section>`;
 }
 
 function renderDuelBoard() {
-  const gameNo = duel.games.length + 1;
-  const winner = duel.cur.me.pts >= duel.target ? 'me' : duel.cur.opp.pts >= duel.target ? 'opp' : null;
+  const n = duel.sides.length;
+  const winner = duel.cur.pts.findIndex((p) => p >= duel.target);
+  const top = n === 2 ? sideHtml(1, false) : `<div class="side-grid">${sideHtml(1, true)}${sideHtml(2, true)}</div>`;
+  const bottom = n === 4 ? `<div class="side-grid">${sideHtml(0, true)}${sideHtml(3, true).replace(' flip', '')}</div>` : sideHtml(0, n > 2 && duel.sides[0].players.length > 1);
+  const score = duel.sides.map((_, si) => winsOf(si)).join('-');
   otherEl.innerHTML = `
-    <div class="board">
-      ${sideHtml('opp')}
+    <div class="board mode-${duel.mode}">
+      ${top}
       <div class="mid">
         <button type="button" class="mid-btn" data-act="undo" ${duel.undo.length ? '' : 'disabled'}>Annuler</button>
-        <span class="mid-info">${duel.bestOf > 1 ? `Manche ${gameNo} · ${wins('me')}-${wins('opp')}` : 'Partie unique'}</span>
+        <span class="mid-info">${MODES[duel.mode].label} · ${duel.bestOf > 1 ? `Manche ${duel.games.length + 1} · ${score}` : 'Partie unique'}</span>
         <button type="button" class="mid-btn" data-act="menu">Terminer</button>
       </div>
-      ${sideHtml('me')}
-      ${winner ? `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+      ${bottom}
+      ${winner >= 0 ? `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="winTitle">
         <div class="overlay-box">
-          <h2 id="winTitle">${esc(duel[winner].name)} gagne ${duel.bestOf > 1 ? 'la manche' : 'la partie'} !</h2>
-          <p>${duel.cur.me.pts} à ${duel.cur.opp.pts}</p>
-          <button type="button" class="btn primary big" data-act="confirmGame" data-who="${winner}">Valider</button>
+          <span class="legs" style="justify-content:center">${duel.sides[winner].players.map((p) => legendThumb(p.legend, 'leg leg-lg')).join('')}</span>
+          <h2 id="winTitle">${esc(sideName(winner))} ${duel.sides[winner].players.length > 1 ? 'gagnent' : 'gagne'} ${duel.bestOf > 1 ? 'la manche' : 'la partie'} !</h2>
+          <p>${duel.cur.pts.join(' – ')}</p>
+          <button type="button" class="btn primary big" data-act="endGame" data-si="${winner}">Valider</button>
           <button type="button" class="btn" data-act="undo">Annuler le dernier point</button>
         </div>
       </div>` : ''}
       <div class="overlay" id="menu" hidden role="dialog" aria-modal="true" aria-labelledby="menuTitle">
         <div class="overlay-box">
           <h2 id="menuTitle">Terminer ${duel.bestOf > 1 ? 'la manche' : 'la partie'}</h2>
-          <button type="button" class="btn primary" data-act="forceWin" data-who="me">J'ai gagné (abandon adverse)</button>
-          <button type="button" class="btn" data-act="forceWin" data-who="opp">J'ai perdu (j'abandonne)</button>
+          <p>Qui remporte ${duel.bestOf > 1 ? 'la manche' : 'la partie'} (abandon) ?</p>
+          ${duel.sides.map((_, si) => `<button type="button" class="btn${si === 0 ? ' primary' : ''}" data-act="endGame" data-si="${si}" data-conceded="1">${esc(sideName(si))}</button>`).join('')}
           ${duel.games.length ? '<button type="button" class="btn" data-act="saveNow">Arrêter et enregistrer le match tel quel</button>' : ''}
           <button type="button" class="btn danger" data-act="discard">Quitter sans enregistrer</button>
           <button type="button" class="btn" data-act="closeMenu">Reprendre</button>
@@ -679,26 +750,28 @@ function renderDuelBoard() {
   otherEl.querySelector('.board').addEventListener('click', onDuelClick);
 }
 
+let confirmDiscard = false;
 function onDuelClick(e) {
   const b = e.target.closest('[data-act]');
   if (!b) return;
-  const { act, who } = b.dataset;
+  const act = b.dataset.act, si = Number(b.dataset.si);
   if (act === 'pts' || act === 'xp') {
-    const s = duel.cur[who];
-    const v = Math.max(0, s[act] + Number(b.dataset.d));
-    if (v === s[act]) return;
+    const arr = act === 'pts' ? duel.cur.pts : duel.cur.xp[si];
+    const i = act === 'pts' ? si : Number(b.dataset.pi);
+    const v = Math.max(0, arr[i] + Number(b.dataset.d));
+    if (v === arr[i]) return;
     duel.undo.push(JSON.stringify(duel.cur));
     if (duel.undo.length > 100) duel.undo.shift();
-    s[act] = v;
+    arr[i] = v;
     if (navigator.vibrate) navigator.vibrate(12);
   } else if (act === 'undo') {
     const prev = duel.undo.pop();
     if (prev) duel.cur = JSON.parse(prev);
   } else if (act === 'menu') { $('#menu', otherEl).hidden = false; return; }
   else if (act === 'closeMenu') { $('#menu', otherEl).hidden = true; return; }
-  else if (act === 'confirmGame' || act === 'forceWin') {
-    duel.games.push({ winner: who, me: duel.cur.me.pts, opp: duel.cur.opp.pts, conceded: act === 'forceWin' });
-    duel.cur = { me: { pts: 0, xp: 0 }, opp: { pts: 0, xp: 0 } };
+  else if (act === 'endGame') {
+    duel.games.push({ winner: si, pts: duel.cur.pts.slice(), conceded: !!b.dataset.conceded });
+    duel.cur = freshGame();
     duel.undo = [];
     if (matchOver()) { finishMatch(); return; }
   } else if (act === 'saveNow') { finishMatch(); return; }
@@ -709,30 +782,33 @@ function onDuelClick(e) {
   saveDuel();
   renderDuelBoard();
 }
-let confirmDiscard = false;
 
 function finishMatch() {
-  const w = wins('me'), l = wins('opp');
+  const w = duel.sides.map((_, si) => winsOf(si));
+  const best = Math.max(...w);
+  const result = w[0] === best ? (w.filter((x) => x === best).length > 1 ? 'draw' : 'win') : 'loss';
+  const p = (pl) => ({ name: pl.name, legend: pl.legend });
   const record = {
-    id: Date.now().toString(36), date: duel.startedAt, endedAt: new Date().toISOString(),
-    me: duel.me, opp: duel.opp, bestOf: duel.bestOf, target: duel.target, games: duel.games,
-    result: w > l ? 'win' : w < l ? 'loss' : 'draw',
+    id: Date.now().toString(36), date: duel.startedAt, endedAt: new Date().toISOString(), mode: duel.mode,
+    me: p(duel.sides[0].players[0]), opp: duel.mode === '1v1' ? p(duel.sides[1].players[0]) : null,
+    sides: duel.sides.map((s) => ({ players: s.players.map(p) })),
+    bestOf: duel.bestOf, target: duel.target, games: duel.games, wins: w, result,
   };
   const matches = store.get('rb.matches', []);
   matches.push(record);
   store.set('rb.matches', matches);
+  const sides = duel.sides;
   duel = null; saveDuel();
   document.body.classList.remove('duel-on');
   keepAwake(false);
-  const label = { win: 'Victoire', loss: 'Défaite', draw: 'Match nul' }[record.result];
+  const label = { win: 'Victoire', loss: 'Défaite', draw: 'Égalité' }[result];
   otherEl.innerHTML = `<div class="page">
     <h1>${label}</h1>
     <div class="section">
-      <p style="font-size:15px;color:var(--ink)">${esc(record.me.name)} ${w} – ${l} ${esc(record.opp.name)}</p>
-      <p>${esc(record.me.legend || 'Légende non renseignée')} contre ${esc(record.opp.legend || 'légende non renseignée')}</p>
-      <p>${record.games.map((g, i) => `Manche ${i + 1} : ${g.me} – ${g.opp}${g.conceded ? ' (abandon)' : ''}`).join('<br>')}</p>
+      ${sides.map((s, si) => `<div class="player">${s.players.map((pl) => legendThumb(pl.legend)).join('')}<div class="player-fields"><strong>${esc(s.players.map((pl) => pl.name).join(' & '))}</strong><span class="count">${esc(s.players.map((pl) => pl.legend || 'Légende non renseignée').join(' · '))}</span></div><span class="big-num">${w[si]}</span></div>`).join('')}
+      <p>${record.games.map((g, i) => `Manche ${i + 1} : ${g.pts.join(' – ')}${g.conceded ? ' (abandon)' : ''}`).join('<br>')}</p>
     </div>
-    <p class="count">Match enregistré. L'historique et l'analyse des matchups arriveront avec la prochaine fonction.</p>
+    <p class="count">Match enregistré. L'historique et l'analyse des matchups arriveront avec une prochaine fonction.</p>
     <button type="button" class="btn primary big" id="again">Nouveau duel</button>
   </div>`;
   $('#again', otherEl).addEventListener('click', renderDuel);
@@ -778,6 +854,8 @@ async function start() {
   buildList();
   refreshList();
   window.addEventListener('hashchange', route);
+  // Toucher l'onglet déjà actif recharge la page (ex. revenir au départ du duel).
+  document.querySelector('.tabbar').addEventListener('click', (e) => { const a = e.target.closest('a'); if (a && a.getAttribute('href') === location.hash) route(); });
   if (!location.hash) history.replaceState(null, '', '#/cartes');
   route();
 }
