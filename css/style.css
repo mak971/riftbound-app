@@ -112,3 +112,25 @@ select { height: 40px; background: var(--field); border: 1px solid var(--line); 
 .progress div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
 .soon { text-align: center; padding: 64px 24px; color: var(--muted); display: flex; flex-direction: column; gap: 10px; }
 .soon h1 { color: var(--accent); }
+
+/* Collection */
+.page > h1 { font-size: 26px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--panel); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.stat .big { font-family: var(--head); font-size: 24px; font-weight: 700; color: var(--accent); }
+.sets { display: flex; flex-direction: column; gap: 8px; }
+.set-row { display: flex; flex-direction: column; gap: 8px; padding: 14px; background: var(--panel); border-radius: 14px; text-decoration: none; color: inherit; min-height: 44px; }
+.set-head { display: flex; justify-content: space-between; gap: 12px; }
+.set-name { font-family: var(--head); font-weight: 600; font-size: 15px; }
+.set-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.toggle.quick { background: var(--panel); border-radius: 12px; padding: 8px 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.tile { position: relative; }
+.tile-main { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; }
+.tile-img { display: block; width: 100%; aspect-ratio: 744 / 1039; border-radius: 8px; overflow: hidden; opacity: .35; filter: grayscale(.8); }
+.tile.have .tile-img { opacity: 1; filter: none; }
+.tile-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile-num { font-size: 11px; color: var(--muted); }
+.tile-count { position: absolute; top: 6px; right: 6px; min-width: 28px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.tile-minus { position: absolute; top: 2px; left: 2px; width: 36px; height: 36px; border-radius: 18px; border: 0; background: rgba(11, 15, 26, .85); color: var(--ink); font-size: 18px; }

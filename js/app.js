@@ -301,11 +301,7 @@ function renderDetail(id) {
     </article>`;
   $('#back', otherEl).addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = '#/cartes'; });
   otherEl.querySelectorAll('[data-own]').forEach((b) => b.addEventListener('click', () => {
-    const v = Math.max(0, (owned[c.id] || 0) + Number(b.dataset.own));
-    if (v) owned[c.id] = v; else delete owned[c.id];
-    store.set('rb.owned', owned);
-    $('#ownN', otherEl).textContent = v;
-    listDirty = true;
+    $('#ownN', otherEl).textContent = setOwned(c.id, (owned[c.id] || 0) + Number(b.dataset.own));
   }));
 }
 
@@ -428,9 +424,143 @@ function convertApiCard(c) {
   };
 }
 
+// ---------- Collection ----------
+let quickAdd = store.get('rb.quickAdd', false);
+let setFilter = 'all';
+
+function setOwned(id, v) {
+  v = Math.max(0, v);
+  if (v) owned[id] = v; else delete owned[id];
+  store.set('rb.owned', owned);
+  listDirty = true;
+  return v;
+}
+
+const inCollectionScope = (c) => settings.showVariants || !c.variant;
+
+function renderCollection() {
+  const scope = CARDS.filter(inCollectionScope);
+  const copies = Object.values(owned).reduce((a, b) => a + b, 0);
+  const uniq = scope.filter((c) => owned[c.id]).length;
+  const pct = scope.length ? Math.round((uniq / scope.length) * 100) : 0;
+  const rows = SETS.map((s) => {
+    const cards = scope.filter((c) => c.set === s.id);
+    const have = cards.filter((c) => owned[c.id]).length;
+    const p = cards.length ? (have / cards.length) * 100 : 0;
+    return `<a class="set-row" href="#/collection/${esc(s.id)}">
+      <div class="set-head"><span class="set-name">${esc(s.name)}</span><span class="set-count">${have} / ${cards.length}</span></div>
+      <div class="progress"><div style="width:${p}%"></div></div>
+    </a>`;
+  }).join('');
+  otherEl.innerHTML = `
+    <div class="page">
+      <h1>Collection</h1>
+      <div class="stats">
+        <div class="stat"><span class="big">${uniq}</span><span>cartes différentes</span></div>
+        <div class="stat"><span class="big">${copies}</span><span>exemplaires</span></div>
+        <div class="stat"><span class="big">${pct}%</span><span>du jeu complet</span></div>
+      </div>
+      <div class="sets">${rows}</div>
+      <div class="section">
+        <h2>Sauvegarde</h2>
+        <p>Ta collection est enregistrée uniquement sur ce téléphone. Exporte-la de temps en temps dans un fichier pour ne rien perdre (changement de téléphone, nettoyage du navigateur…).</p>
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="exportCol">Exporter</button>
+          <label class="btn" for="importCol" style="display:inline-flex;align-items:center">Importer un fichier</label>
+          <input type="file" id="importCol" accept="application/json,.json" class="sr-only">
+        </div>
+        <p id="colMsg" aria-live="polite"></p>
+      </div>
+    </div>`;
+  $('#exportCol', otherEl).addEventListener('click', exportCollection);
+  $('#importCol', otherEl).addEventListener('change', importCollection);
+}
+
+function exportCollection() {
+  const data = { app: 'riftbound-app', version: 1, exportedAt: new Date().toISOString(), owned,
+    cards: Object.fromEntries(Object.keys(owned).map((id) => [id, BY_ID.get(id)?.rid || null])) };
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `collection-riftbound-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $('#colMsg', otherEl).textContent = 'Fichier enregistré dans tes téléchargements.';
+}
+
+async function importCollection(e) {
+  const msg = $('#colMsg', otherEl);
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data || typeof data.owned !== 'object') throw new Error('format');
+    const byRid = new Map(CARDS.map((c) => [c.rid, c.id]));
+    let n = 0;
+    for (const k of Object.keys(owned)) delete owned[k];
+    for (const [id, count] of Object.entries(data.owned)) {
+      const realId = BY_ID.has(id) ? id : byRid.get(data.cards?.[id]);
+      const v = Math.floor(Number(count));
+      if (realId && v > 0) { owned[realId] = v; n++; }
+    }
+    store.set('rb.owned', owned);
+    listDirty = true;
+    renderCollection();
+    $('#colMsg', otherEl).textContent = `Collection restaurée : ${n} cartes différentes.`;
+  } catch {
+    msg.textContent = 'Ce fichier n\'est pas une sauvegarde de collection valide.';
+  }
+}
+
+function renderSet(setId) {
+  const set = SETS.find((s) => s.id === setId);
+  if (!set) { location.hash = '#/collection'; return; }
+  const all = CARDS.filter((c) => c.set === setId && inCollectionScope(c));
+  const have = all.filter((c) => owned[c.id]).length;
+  const cards = all.filter((c) => setFilter === 'all' || (setFilter === 'owned' ? owned[c.id] : !owned[c.id]));
+  const seg = (v, label) => `<button type="button" class="chip${setFilter === v ? ' on' : ''}" data-setfilter="${v}" aria-pressed="${setFilter === v}">${label}</button>`;
+  otherEl.innerHTML = `
+    <div class="detail-top">
+      <button type="button" class="icon-btn" id="back" aria-label="Retour">${icon('back')}</button>
+      <div style="flex:1;min-width:0"><h1 style="font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(set.name)}</h1><div class="count" id="setCount">${have} / ${all.length} possédées</div></div>
+    </div>
+    <div class="page" style="padding-top:0;gap:12px">
+      <div class="chips">${seg('all', 'Toutes')}${seg('owned', 'Possédées')}${seg('missing', 'Manquantes')}</div>
+      <label class="toggle quick"><span><strong>Ajout rapide</strong><br><span class="count">Touche une carte pour ajouter un exemplaire</span></span><input type="checkbox" id="quickAdd" ${quickAdd ? 'checked' : ''}></label>
+      <div class="grid" id="grid">${cards.length ? cards.map(tileHtml).join('') : '<p class="empty">Aucune carte ici.</p>'}</div>
+    </div>`;
+  $('#back', otherEl).addEventListener('click', () => { location.hash = '#/collection'; });
+  $('#quickAdd', otherEl).addEventListener('change', (e) => { quickAdd = e.target.checked; store.set('rb.quickAdd', quickAdd); });
+  otherEl.querySelectorAll('[data-setfilter]').forEach((b) => b.addEventListener('click', () => { setFilter = b.dataset.setfilter; renderSet(setId); }));
+  $('#grid', otherEl).addEventListener('click', (e) => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    const id = tile.dataset.id;
+    const minus = e.target.closest('.tile-minus');
+    if (!minus && !quickAdd) { location.hash = `#/carte/${id}`; return; }
+    e.preventDefault();
+    const v = setOwned(id, (owned[id] || 0) + (minus ? -1 : 1));
+    tile.outerHTML = tileHtml(BY_ID.get(id));
+    const h = all.filter((c) => owned[c.id]).length;
+    $('#setCount', otherEl).textContent = `${h} / ${all.length} possédées`;
+    if (navigator.vibrate) navigator.vibrate(15);
+    void v;
+  });
+}
+
+function tileHtml(c) {
+  const n = owned[c.id] || 0;
+  return `<div class="tile${n ? ' have' : ''}" data-id="${c.id}">
+    <button type="button" class="tile-main" aria-label="${esc(c.name)}, ${n} exemplaire(s)">
+      <span class="tile-img${c.landscape ? ' land' : ''}" style="background:${domColor(c.domains[0])}">${imgTag(thumbUrl(c), c.img, '')}</span>
+      <span class="tile-num">n° ${esc(c.num)}${c.variant ? ' ★' : ''}</span>
+    </button>
+    ${n ? `<span class="tile-count">×${n}</span><button type="button" class="tile-minus" aria-label="Retirer un exemplaire de ${esc(c.name)}">−</button>` : ''}
+  </div>`;
+}
+
 // ---------- Pages à venir ----------
 const SOON = {
-  collection: ['Collection', 'Ici tu verras toutes tes cartes possédées, set par set, avec ta progression. En attendant, utilise le compteur « Dans ma collection » sur chaque fiche : il est déjà enregistré.'],
   decks: ['Decks', 'Ici tu pourras créer et ranger tes decklists.'],
   duel: ['Duel', 'Ici tu pourras compter les points et l\'XP pendant tes parties, puis enregistrer le résultat du match.'],
 };
@@ -450,6 +580,7 @@ function route() {
   listEl.hidden = true; otherEl.hidden = false;
   if (page === 'carte') renderDetail(arg);
   else if (page === 'reglages') renderSettings();
+  else if (page === 'collection') { if (arg) renderSet(decodeURIComponent(arg)); else renderCollection(); }
   else if (SOON[page]) otherEl.innerHTML = `<div class="soon"><h1>${SOON[page][0]}</h1><p>${SOON[page][1]}</p><p>Bientôt disponible.</p></div>`;
   else { location.hash = '#/cartes'; return; }
   window.scrollTo(0, 0);
