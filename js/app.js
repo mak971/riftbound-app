@@ -1,0 +1,469 @@
+/* Riftbound · Ma base de cartes — appli mobile hors connexion (PWA, sans framework). */
+'use strict';
+
+// ---------- Constantes ----------
+const DOMAINS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order', 'Colorless'];
+const DOMAIN_FR = { Fury: 'Fureur', Calm: 'Calme', Mind: 'Esprit', Body: 'Corps', Chaos: 'Chaos', Order: 'Ordre', Colorless: 'Incolore' };
+const TYPES = ['Legend', 'Unit', 'Spell', 'Gear', 'Battlefield', 'Rune'];
+const TYPE_FR = { Legend: 'Légende', Unit: 'Unité', Spell: 'Sort', Gear: 'Équipement', Battlefield: 'Champ de bataille', Rune: 'Rune' };
+const RARITIES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Showcase', 'Promo'];
+const RARITY_FR = { Common: 'Commune', Uncommon: 'Peu commune', Rare: 'Rare', Epic: 'Épique', Showcase: 'Showcase', Promo: 'Promo' };
+const VARIANT_FR = { alt: 'Art alternatif', overnumbered: 'Hors numérotation', signature: 'Signature' };
+const COSTS = ['0', '1', '2', '3', '4', '5', '6', '7+'];
+const ACCENTS = ['#D9A441', '#7FB4E8', '#E0533D', '#9B5BD1', '#5FBF8A'];
+const FIELDS = {
+  image: 'Image de la carte', stats: 'Énergie, Might et Power', domain: 'Domaine', rarity: 'Rareté',
+  text: 'Texte de règles', reminder: 'Texte de rappel (entre parenthèses)', flavour: 'Texte d\'ambiance',
+  set: 'Set et numéro', artist: 'Artiste', tags: 'Tags', owned: 'Compteur de collection', variants: 'Autres versions de la carte',
+};
+const DEFAULT_SETTINGS = {
+  accent: ACCENTS[0], showVariants: false, rowText: true,
+  fields: { image: true, stats: true, domain: true, rarity: true, text: true, reminder: true, flavour: true, set: true, artist: false, tags: false, owned: true, variants: true },
+};
+const DATA_CACHE = 'rb-data';
+const IMG_CACHE = 'rb-img-v1';
+
+// ---------- Stockage local ----------
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* stockage plein */ } },
+};
+const saved = store.get('rb.settings', {});
+const settings = { ...DEFAULT_SETTINGS, ...saved, fields: { ...DEFAULT_SETTINGS.fields, ...(saved.fields || {}) } };
+const owned = store.get('rb.owned', {});
+const filters = Object.assign({ q: '', sets: [], domains: [], types: [], costs: [], rarities: [], ownedOnly: false, sort: 'set' }, store.get('rb.filters', {}));
+
+function saveSettings() { store.set('rb.settings', settings); applyAccent(); }
+function saveFilters() { store.set('rb.filters', filters); }
+function applyAccent() { document.documentElement.style.setProperty('--accent', settings.accent); }
+
+// ---------- Outils ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const domColor = (d) => `var(--${(d || 'colorless').toLowerCase()})`;
+const thumbUrl = (c) => c.img ? `${c.img}&w=160&fm=webp&q=75` : '';
+const largeUrl = (c) => c.img ? `${c.img}&w=744&fm=webp&q=85` : '';
+// Si le CDN refuse les paramètres de redimensionnement, on retombe sur l'image d'origine.
+window.rbImgFallback = (img) => { const raw = img.dataset.raw; if (raw && img.src !== raw) img.src = raw; else img.remove(); };
+const imgTag = (src, raw, alt, lazy = true) => src ? `<img src="${esc(src)}" data-raw="${esc(raw)}" alt="${esc(alt)}" ${lazy ? 'loading="lazy"' : ''} decoding="async" onerror="rbImgFallback(this)">` : '';
+const costBucket = (c) => c.energy == null ? null : c.energy >= 7 ? '7+' : String(c.energy);
+const icon = (name) => ({
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  filter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+}[name]);
+
+// Texte de règles : symboles, mots-clés et texte de rappel.
+function renderRules(paragraph) {
+  let h = esc(paragraph);
+  if (!settings.fields.reminder) h = h.replace(/\s*\([^()]*\)/g, '');
+  else h = h.replace(/\(([^()]*)\)/g, '<span class="reminder">($1)</span>');
+  h = h.replace(/\[&gt;\]/g, '<span class="kw">▸</span>');
+  h = h.replace(/\[([^\]]+)\]/g, '<span class="kw">$1</span>');
+  h = h.replace(/:rb_energy_(\d+):/g, '<span class="sym energy" aria-label="$1 énergie">$1</span>');
+  h = h.replace(/:rb_might:/g, '<span class="sym might" aria-label="Might">M</span>');
+  h = h.replace(/:rb_exhaust:/g, '<span class="sym exhaust" aria-label="Épuiser">↷</span>');
+  h = h.replace(/:rb_rune_rainbow:/g, '<span class="sym rune" style="background:var(--colorless)" aria-label="Rune au choix">✦</span>');
+  h = h.replace(/:rb_rune_([a-z]+):/g, (_, d) => {
+    const D = d[0].toUpperCase() + d.slice(1);
+    return `<span class="sym rune" style="background:${domColor(D)}" aria-label="Rune ${esc(DOMAIN_FR[D] || D)}">${esc((DOMAIN_FR[D] || D)[0])}</span>`;
+  });
+  return h;
+}
+const plainRules = (c) => c.text.join(' ').replace(/:rb_energy_(\d+):/g, '$1').replace(/:rb_might:/g, 'M').replace(/:rb_[a-z_]+:/g, '').replace(/\s*\([^()]*\)/g, '').replace(/\[>\]/g, '').replace(/[[\]]/g, '');
+
+// ---------- Données ----------
+let CARDS = [];
+let BY_ID = new Map();
+let SETS = [];
+
+async function loadCards() {
+  let data = null;
+  try {
+    const cache = await caches.open(DATA_CACHE);
+    const hit = await cache.match('cards.json');
+    if (hit) data = await hit.json();
+  } catch { /* Cache API indisponible */ }
+  if (!data) data = await (await fetch('data/cards.json')).json();
+  indexCards(data);
+}
+
+function indexCards(data) {
+  CARDS = data;
+  BY_ID = new Map(CARDS.map((c) => [c.id, c]));
+  const seen = new Map();
+  for (const c of CARDS) {
+    c._search = norm([c.name, TYPE_FR[c.type], c.type, c.super, ...c.domains, ...c.domains.map((d) => DOMAIN_FR[d]), ...c.tags, plainRules(c), c.setName, c.set, c.artist, c.rid].join(' '));
+    c._base = c.name.replace(/\s*\((Signature|Alternate Art|Overnumbered|\d+)\)\s*$/i, '').trim();
+    if (!seen.has(c.set)) seen.set(c.set, c.setName);
+  }
+  SETS = [...seen.entries()].map(([id, name]) => ({ id, name }));
+}
+
+function filtered() {
+  const words = norm(filters.q).split(/\s+/).filter(Boolean);
+  const out = CARDS.filter((c) => {
+    if (!settings.showVariants && c.variant) return false;
+    if (filters.sets.length && !filters.sets.includes(c.set)) return false;
+    if (filters.domains.length && !c.domains.some((d) => filters.domains.includes(d))) return false;
+    if (filters.types.length && !filters.types.includes(c.type)) return false;
+    if (filters.costs.length && !filters.costs.includes(costBucket(c))) return false;
+    if (filters.rarities.length && !filters.rarities.includes(c.rarity)) return false;
+    if (filters.ownedOnly && !owned[c.id]) return false;
+    return words.every((w) => c._search.includes(w));
+  });
+  if (filters.sort === 'name') out.sort((a, b) => a.name.localeCompare(b.name));
+  else if (filters.sort === 'cost') out.sort((a, b) => (a.energy ?? 99) - (b.energy ?? 99) || a.name.localeCompare(b.name));
+  return out;
+}
+
+// ---------- Vue liste ----------
+const listEl = document.createElement('section');
+const otherEl = document.createElement('section');
+let results = [];
+let shown = 0;
+let filtersOpen = false;
+let listScroll = 0;
+const PAGE = 50;
+
+function activeFilterCount() {
+  return filters.sets.length + filters.domains.length + filters.types.length + filters.costs.length + filters.rarities.length + (filters.ownedOnly ? 1 : 0);
+}
+
+function buildList() {
+  listEl.innerHTML = `
+    <div class="top">
+      <div class="title-row">
+        <h1>Cartes</h1>
+        <span class="count" id="count"></span>
+        <a class="icon-btn" href="#/reglages" aria-label="Réglages">${icon('gear')}</a>
+      </div>
+      <label class="search">
+        ${icon('search')}
+        <input id="q" type="search" placeholder="Nom, texte, mot-clé…" aria-label="Rechercher une carte" autocomplete="off" enterkeyhint="search">
+        <button class="clear" id="clear" type="button" aria-label="Effacer la recherche">×</button>
+      </label>
+      <div class="chips" id="quick"></div>
+    </div>
+    <div class="filters" id="filters" hidden></div>
+    <div class="list" id="list" aria-live="polite"></div>
+    <div class="more" id="more"></div>`;
+  const q = $('#q', listEl);
+  q.value = filters.q;
+  let t;
+  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { filters.q = q.value; saveFilters(); refreshList(); }, 120); });
+  $('#clear', listEl).addEventListener('click', () => { q.value = ''; filters.q = ''; saveFilters(); refreshList(); q.focus(); });
+  new IntersectionObserver((e) => { if (e[0].isIntersecting && listEl.isConnected && !listEl.hidden) renderMore(); }, { rootMargin: '600px' }).observe($('#more', listEl));
+  listEl.addEventListener('click', onFilterClick);
+  listEl.addEventListener('change', (e) => {
+    if (e.target.id === 'sort') { filters.sort = e.target.value; saveFilters(); refreshList(); }
+    if (e.target.id === 'ownedOnly') { filters.ownedOnly = e.target.checked; saveFilters(); refreshList(); }
+  });
+}
+
+function chipBtn(group, value, label, extra = '') {
+  const on = group === 'toggle' ? filtersOpen : filters[group].includes(value);
+  return `<button type="button" class="chip${on ? ' on' : ''}" data-group="${group}" data-value="${esc(value)}" aria-pressed="${on}">${extra}${esc(label)}</button>`;
+}
+
+function renderQuick() {
+  const n = activeFilterCount();
+  $('#quick', listEl).innerHTML =
+    `<button type="button" class="chip${filtersOpen || n ? ' on' : ''}" data-group="toggle" aria-expanded="${filtersOpen}">Filtres${n ? ` (${n})` : ''}</button>` +
+    DOMAINS.slice(0, 6).map((d) => chipBtn('domains', d, DOMAIN_FR[d], `<span class="dom-dot" style="background:${domColor(d)};margin-right:6px"></span>`)).join('');
+  const f = $('#filters', listEl);
+  f.hidden = !filtersOpen;
+  if (!filtersOpen) return;
+  f.innerHTML = `
+    <div><h2>Set</h2><div class="wrap">${SETS.map((s) => chipBtn('sets', s.id, s.name)).join('')}</div></div>
+    <div><h2>Type</h2><div class="wrap">${TYPES.map((t) => chipBtn('types', t, TYPE_FR[t])).join('')}</div></div>
+    <div><h2>Coût en énergie</h2><div class="wrap">${COSTS.map((c) => chipBtn('costs', c, c)).join('')}</div></div>
+    <div><h2>Rareté</h2><div class="wrap">${RARITIES.map((r) => chipBtn('rarities', r, RARITY_FR[r])).join('')}</div></div>
+    <div class="row">
+      <label class="toggle" style="flex:1"><span>Seulement mes cartes</span><input type="checkbox" id="ownedOnly" ${filters.ownedOnly ? 'checked' : ''}></label>
+    </div>
+    <div class="row">
+      <label for="sort" style="font-size:14px">Trier par</label>
+      <select id="sort">
+        <option value="set" ${filters.sort === 'set' ? 'selected' : ''}>Set et numéro</option>
+        <option value="name" ${filters.sort === 'name' ? 'selected' : ''}>Nom</option>
+        <option value="cost" ${filters.sort === 'cost' ? 'selected' : ''}>Coût</option>
+      </select>
+      <button type="button" class="btn" data-group="reset">Tout effacer</button>
+    </div>`;
+}
+
+function onFilterClick(e) {
+  const b = e.target.closest('[data-group]');
+  if (!b) return;
+  const g = b.dataset.group;
+  if (g === 'toggle') filtersOpen = !filtersOpen;
+  else if (g === 'reset') Object.assign(filters, { sets: [], domains: [], types: [], costs: [], rarities: [], ownedOnly: false });
+  else {
+    const v = b.dataset.value;
+    const arr = filters[g];
+    const i = arr.indexOf(v);
+    if (i >= 0) arr.splice(i, 1); else arr.push(v);
+  }
+  saveFilters();
+  if (g === 'toggle') renderQuick(); else refreshList();
+}
+
+function rowHtml(c) {
+  const dom = c.domains.length ? c.domains.map((d) => DOMAIN_FR[d] || d).join(' / ') : '';
+  const type = [TYPE_FR[c.type] || c.type, c.super === 'Champion' ? 'Champion' : c.super === 'Token' ? 'Jeton' : null].filter(Boolean).join(' · ');
+  const meta = [dom, type, c.setName + (c.variant ? ` · ${VARIANT_FR[c.variant]}` : '')].filter(Boolean).join(' · ');
+  const n = owned[c.id] || 0;
+  return `<a class="row-card" href="#/carte/${c.id}">
+    <div class="thumb${c.landscape ? ' land' : ''}" style="background:${domColor(c.domains[0])}">
+      ${imgTag(thumbUrl(c), c.img, '')}
+      ${c.energy != null ? `<span class="cost">${c.energy}</span>` : ''}
+    </div>
+    <div class="row-main">
+      <div class="row-name">${esc(c.name)}</div>
+      <div class="row-meta">${esc(meta)}</div>
+      ${settings.rowText && c.text.length ? `<div class="row-text">${esc(plainRules(c))}</div>` : ''}
+    </div>
+    ${n ? `<span class="owned-badge" aria-label="${n} possédée(s)">×${n}</span>` : ''}
+  </a>`;
+}
+
+function refreshList() {
+  results = filtered();
+  shown = 0;
+  $('#count', listEl).textContent = `${results.length} carte${results.length > 1 ? 's' : ''}`;
+  renderQuick();
+  const list = $('#list', listEl);
+  list.innerHTML = results.length ? '' : '<p class="empty">Aucune carte ne correspond. Essaie un autre mot-clé ou retire des filtres.</p>';
+  renderMore();
+}
+
+function renderMore(target = 0) {
+  const list = $('#list', listEl);
+  const end = Math.min(results.length, Math.max(shown + PAGE, target));
+  if (end <= shown) return;
+  list.insertAdjacentHTML('beforeend', results.slice(shown, end).map(rowHtml).join(''));
+  shown = end;
+}
+
+// ---------- Fiche carte ----------
+function renderDetail(id) {
+  const c = BY_ID.get(id);
+  if (!c) { otherEl.innerHTML = '<p class="empty">Carte introuvable.</p>'; return; }
+  const F = settings.fields;
+  const n = owned[c.id] || 0;
+  const type = [TYPE_FR[c.type] || c.type, c.super === 'Champion' ? 'Champion' : c.super === 'Token' ? 'Jeton' : null].filter(Boolean).join(' · ');
+  const versions = CARDS.filter((x) => x._base === c._base && x.type === c.type);
+  const stats = [
+    c.energy != null ? `<span class="pill">Énergie ${c.energy}</span>` : '',
+    c.might != null ? `<span class="pill">Might ${c.might}</span>` : '',
+    c.power != null ? `<span class="pill">Power ${c.power}</span>` : '',
+  ].join('');
+  otherEl.innerHTML = `
+    <div class="detail-top">
+      <button type="button" class="icon-btn" id="back" aria-label="Retour">${icon('back')}</button>
+      <span class="spacer"></span>
+      <a class="icon-btn" href="#/reglages" aria-label="Réglages de la fiche">${icon('gear')}</a>
+    </div>
+    <article class="detail">
+      ${F.image && c.img ? `<div class="art${c.landscape ? ' land' : ''}">${imgTag(largeUrl(c), c.img, c.name, false)}</div>` : ''}
+      <div>
+        <h1>${esc(c.name)}</h1>
+        <div class="sub">${esc(type)}${c.variant ? ` · ${esc(VARIANT_FR[c.variant])}` : ''}</div>
+      </div>
+      <div class="pills">
+        ${F.stats ? stats : ''}
+        ${F.domain ? c.domains.map((d) => `<span class="pill dom" style="background:${domColor(d)}">${esc(DOMAIN_FR[d] || d)}</span>`).join('') : ''}
+        ${F.rarity ? `<span class="pill">${esc(RARITY_FR[c.rarity] || c.rarity)}</span>` : ''}
+      </div>
+      ${F.text && c.text.length ? `<div class="rules">${c.text.map((p) => `<p>${renderRules(p)}</p>`).join('')}</div>` : ''}
+      ${F.flavour && c.flavour ? `<p class="flavour">« ${esc(c.flavour.replace(/^"|"$/g, ''))} »</p>` : ''}
+      <div class="facts">
+        ${F.set ? `<span>${esc(c.setName)} · n° ${esc(c.num)} · ${esc(c.rid.toUpperCase())}</span>` : ''}
+        ${F.artist && c.artist ? `<span>Illustration : ${esc(c.artist)}</span>` : ''}
+        ${F.tags && c.tags.length ? `<span>Tags : ${esc(c.tags.join(', '))}</span>` : ''}
+      </div>
+      ${F.owned ? `<div class="owned">
+        <span class="l">Dans ma collection</span>
+        <button type="button" class="round" data-own="-1" aria-label="Retirer un exemplaire">−</button>
+        <span class="n" id="ownN" aria-live="polite">${n}</span>
+        <button type="button" class="round primary" data-own="1" aria-label="Ajouter un exemplaire">+</button>
+      </div>` : ''}
+      ${F.variants && versions.length > 1 ? `<div><div class="sub" style="margin-bottom:8px">Autres versions</div><div class="variants">${versions.map((v) => `<a href="#/carte/${v.id}" class="${v.id === c.id ? 'cur' : ''}" aria-label="${esc(v.name)}">${imgTag(thumbUrl(v), v.img, '')}</a>`).join('')}</div></div>` : ''}
+    </article>`;
+  $('#back', otherEl).addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = '#/cartes'; });
+  otherEl.querySelectorAll('[data-own]').forEach((b) => b.addEventListener('click', () => {
+    const v = Math.max(0, (owned[c.id] || 0) + Number(b.dataset.own));
+    if (v) owned[c.id] = v; else delete owned[c.id];
+    store.set('rb.owned', owned);
+    $('#ownN', otherEl).textContent = v;
+    listDirty = true;
+  }));
+}
+
+// ---------- Réglages ----------
+function renderSettings() {
+  otherEl.innerHTML = `
+    <div class="detail-top">
+      <button type="button" class="icon-btn" id="back" aria-label="Retour">${icon('back')}</button>
+      <h1 style="font-size:20px">Réglages</h1>
+    </div>
+    <div class="page" style="padding-top:0">
+      <div class="section">
+        <h2>Couleur d'accent</h2>
+        <div class="swatches">${ACCENTS.map((a) => `<button type="button" class="swatch${a === settings.accent ? ' on' : ''}" style="background:${a}" data-accent="${a}" aria-label="Accent ${a}" aria-pressed="${a === settings.accent}"></button>`).join('')}</div>
+      </div>
+      <div class="section">
+        <h2>Infos affichées sur la fiche carte</h2>
+        ${Object.entries(FIELDS).map(([k, label]) => `<label class="toggle"><span>${esc(label)}</span><input type="checkbox" data-field="${k}" ${settings.fields[k] ? 'checked' : ''}></label>`).join('')}
+      </div>
+      <div class="section">
+        <h2>Liste des cartes</h2>
+        <label class="toggle"><span>Afficher un aperçu du texte</span><input type="checkbox" data-opt="rowText" ${settings.rowText ? 'checked' : ''}></label>
+        <label class="toggle"><span>Inclure les versions alternatives (arts alternatifs, signatures…)</span><input type="checkbox" data-opt="showVariants" ${settings.showVariants ? 'checked' : ''}></label>
+      </div>
+      <div class="section">
+        <h2>Hors connexion</h2>
+        <p>Les cartes et leurs textes sont toujours disponibles hors connexion. Les images sont gardées dès que tu les as vues une fois. Tu peux aussi télécharger toutes les miniatures d'un coup (à faire en Wi-Fi).</p>
+        <button type="button" class="btn primary" id="dlImgs">Télécharger toutes les miniatures</button>
+        <div class="progress" hidden id="dlBar"><div></div></div>
+        <p id="dlMsg" aria-live="polite"></p>
+      </div>
+      <div class="section">
+        <h2>Données des cartes</h2>
+        <p>${CARDS.length} cartes · source : Riftcodex (non officielle). Textes en anglais.</p>
+        <button type="button" class="btn" id="update">Chercher de nouvelles cartes</button>
+        <p id="upMsg" aria-live="polite"></p>
+      </div>
+    </div>`;
+  $('#back', otherEl).addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = '#/cartes'; });
+  otherEl.addEventListener('change', onSettingsChange);
+  otherEl.querySelectorAll('[data-accent]').forEach((b) => b.addEventListener('click', () => { settings.accent = b.dataset.accent; saveSettings(); renderSettings(); }));
+  $('#dlImgs', otherEl).addEventListener('click', downloadThumbs);
+  $('#update', otherEl).addEventListener('click', updateCards);
+}
+
+function onSettingsChange(e) {
+  const t = e.target;
+  if (t.dataset.field) settings.fields[t.dataset.field] = t.checked;
+  if (t.dataset.opt) settings[t.dataset.opt] = t.checked;
+  saveSettings();
+  listDirty = true;
+}
+
+async function downloadThumbs() {
+  const btn = $('#dlImgs', otherEl), bar = $('#dlBar', otherEl), msg = $('#dlMsg', otherEl);
+  if (!('caches' in window)) { msg.textContent = 'Ton navigateur ne permet pas le stockage hors connexion.'; return; }
+  btn.disabled = true; bar.hidden = false;
+  const cache = await caches.open(IMG_CACHE);
+  const urls = CARDS.filter((c) => c.img).map(thumbUrl);
+  let done = 0, failed = 0;
+  const worker = async () => {
+    while (urls.length) {
+      const u = urls.pop();
+      try {
+        if (!(await cache.match(u))) {
+          const r = await fetch(u, { mode: 'no-cors' });
+          await cache.put(u, r);
+        }
+      } catch { failed++; }
+      done++;
+      if (bar.isConnected) { bar.firstElementChild.style.width = `${(done / CARDS.length) * 100}%`; msg.textContent = `${done} / ${CARDS.length}`; }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  if (msg.isConnected) msg.textContent = failed ? `Terminé, ${failed} image(s) non récupérée(s). Relance plus tard pour compléter.` : 'Toutes les miniatures sont disponibles hors connexion.';
+  btn.disabled = false;
+}
+
+// Récupère la liste à jour depuis l'API Riftcodex (si le réseau et l'API le permettent).
+async function updateCards() {
+  const msg = $('#upMsg', otherEl);
+  msg.textContent = 'Recherche en cours…';
+  try {
+    const all = [];
+    for (let page = 1; page < 60; page++) {
+      const r = await fetch(`https://api.riftcodex.com/cards?page=${page}&size=100`);
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      all.push(...j.items);
+      if (page >= j.pages) break;
+    }
+    const data = all.map(convertApiCard);
+    const before = CARDS.length;
+    const cache = await caches.open(DATA_CACHE);
+    await cache.put('cards.json', new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }));
+    indexCards(data);
+    listDirty = true;
+    msg.textContent = data.length > before ? `${data.length - before} nouvelle(s) carte(s) ajoutée(s).` : 'Tu as déjà toutes les cartes.';
+  } catch {
+    msg.textContent = 'Impossible de joindre la source des cartes pour le moment. Les données actuelles restent disponibles.';
+  }
+}
+
+function convertApiCard(c) {
+  const unesc = (s) => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+  const rich = c.text?.rich || '';
+  let text = (rich.match(/<p>([\s\S]*?)<\/p>/g) || (rich ? [rich] : [])).map((p) => unesc(p.replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '')).trim()).filter(Boolean);
+  if (!text.length && c.text?.plain) text = [c.text.plain];
+  if (text.length === 1 && text[0] === '[NO TEXT]') text = [];
+  const md = c.metadata || {};
+  return {
+    id: c.id, rid: c.riftbound_id, name: c.name, set: c.set.set_id, setName: c.set.label, num: c.collector_number,
+    type: c.classification.type, super: c.classification.supertype, rarity: c.classification.rarity, domains: c.classification.domain || [],
+    energy: c.attributes.energy, might: c.attributes.might, power: c.attributes.power, text,
+    flavour: c.text?.flavour ? unesc(c.text.flavour) : null, artist: c.media?.artist, img: c.media?.image_url, tags: c.tags || [],
+    variant: md.signature ? 'signature' : md.overnumbered ? 'overnumbered' : md.alternate_art ? 'alt' : null,
+    landscape: c.orientation === 'landscape',
+  };
+}
+
+// ---------- Pages à venir ----------
+const SOON = {
+  collection: ['Collection', 'Ici tu verras toutes tes cartes possédées, set par set, avec ta progression. En attendant, utilise le compteur « Dans ma collection » sur chaque fiche : il est déjà enregistré.'],
+  decks: ['Decks', 'Ici tu pourras créer et ranger tes decklists.'],
+  duel: ['Duel', 'Ici tu pourras compter les points et l\'XP pendant tes parties, puis enregistrer le résultat du match.'],
+};
+
+// ---------- Routage ----------
+let listDirty = false;
+function route() {
+  const [, page = 'cartes', arg] = location.hash.split('/');
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page)));
+  if (page === 'cartes') {
+    otherEl.hidden = true; listEl.hidden = false;
+    if (listDirty) { listDirty = false; const keep = shown; refreshList(); renderMore(keep); }
+    requestAnimationFrame(() => window.scrollTo(0, listScroll));
+    return;
+  }
+  if (!listEl.hidden) listScroll = window.scrollY;
+  listEl.hidden = true; otherEl.hidden = false;
+  if (page === 'carte') renderDetail(arg);
+  else if (page === 'reglages') renderSettings();
+  else if (SOON[page]) otherEl.innerHTML = `<div class="soon"><h1>${SOON[page][0]}</h1><p>${SOON[page][1]}</p><p>Bientôt disponible.</p></div>`;
+  else { location.hash = '#/cartes'; return; }
+  window.scrollTo(0, 0);
+}
+
+// ---------- Démarrage ----------
+async function start() {
+  applyAccent();
+  const view = $('#view');
+  view.append(listEl, otherEl);
+  otherEl.hidden = true;
+  listEl.innerHTML = '<p class="empty">Chargement des cartes…</p>';
+  try { await loadCards(); }
+  catch { listEl.innerHTML = '<p class="empty">Impossible de charger les cartes. Vérifie ta connexion pour le tout premier lancement.</p>'; return; }
+  buildList();
+  refreshList();
+  window.addEventListener('hashchange', route);
+  if (!location.hash) history.replaceState(null, '', '#/cartes');
+  route();
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+start();
