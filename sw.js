@@ -1,9 +1,9 @@
 /* Service worker : rend l'appli utilisable hors connexion. */
-const VERSION = 'v10';
+const VERSION = 'v11';
 const SHELL = `rb-shell-${VERSION}`;
 const IMG = 'rb-img-v1';
 const FONTS = 'rb-fonts-v1';
-const SHELL_FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'manifest.webmanifest', 'data/cards.json',
+const SHELL_FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'manifest.webmanifest', 'data/cards.json', 'data/aliases.json',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png'];
 
 self.addEventListener('install', (e) => {
@@ -37,7 +37,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.hostname === 'cmsassets.rgpub.io') { e.respondWith(cacheFirst(IMG, req)); return; }
+  if (url.hostname === 'cmsassets.rgpub.io' || (req.destination === 'image' && url.origin !== self.location.origin)) { e.respondWith(cacheFirst(IMG, req)); return; }
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') { e.respondWith(cacheFirst(FONTS, req)); return; }
   if (url.origin === self.location.origin) e.respondWith(staleWhileRevalidate(req));
 });

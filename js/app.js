@@ -42,8 +42,10 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const domColor = (d) => `var(--${(d || 'colorless').toLowerCase()})`;
-const thumbUrl = (c) => c.img ? `${c.img}&w=160&fm=webp&q=75` : '';
-const largeUrl = (c) => c.img ? `${c.img}&w=744&fm=webp&q=85` : '';
+// Le CDN de Riot sait redimensionner les images ; les autres sources sont utilisées telles quelles.
+const sized = (u, w, q) => !u ? '' : u.includes('cmsassets.rgpub.io') ? `${u}${u.includes('?') ? '&' : '?'}w=${w}&fm=webp&q=${q}` : u;
+const thumbUrl = (c) => sized(c.img, 160, 75);
+const largeUrl = (c) => sized(c.img, 744, 85);
 // Si le CDN refuse les paramètres de redimensionnement, on retombe sur l'image d'origine.
 // Hors connexion, la grande image peut manquer : on essaie ensuite l'original puis la miniature déjà téléchargée.
 window.rbImgFallback = (img) => {
@@ -92,8 +94,32 @@ async function loadCards() {
     const hit = await cache.match('cards.json');
     if (hit) data = await hit.json();
   } catch { /* Cache API indisponible */ }
-  if (!data) data = await (await fetch('data/cards.json')).json();
+  // Les données livrées avec l'appli remplacent une ancienne mise à jour locale si elles sont plus complètes.
+  try { const shipped = await (await fetch('data/cards.json')).json(); if (!data || shipped.length >= data.length) data = shipped; }
+  catch (e) { if (!data) throw e; }
   indexCards(data);
+}
+
+// Quand la source des cartes change, certaines cartes changent d'identifiant : on convertit la collection et les decks.
+async function migrateIds() {
+  let aliases = {};
+  try { aliases = await (await fetch('data/aliases.json')).json(); } catch { return; }
+  const map = (id) => (BY_ID.has(id) ? id : aliases[id] && BY_ID.has(aliases[id]) ? aliases[id] : id);
+  let changed = false;
+  for (const id of Object.keys(owned)) {
+    const to = map(id);
+    if (to !== id) { owned[to] = (owned[to] || 0) + owned[id]; delete owned[id]; changed = true; }
+  }
+  if (changed) store.set('rb.owned', owned);
+  const ds = store.get('rb.decks', []);
+  let dChanged = false;
+  const remapBag = (bag) => { const out = {}; for (const [id, n] of Object.entries(bag || {})) { const to = map(id); if (to !== id) dChanged = true; out[to] = (out[to] || 0) + n; } return out; };
+  for (const d of ds) {
+    for (const k of ['legendId', 'championId']) { if (d[k] && map(d[k]) !== d[k]) { d[k] = map(d[k]); dChanged = true; } }
+    d.battlefields = (d.battlefields || []).map((id) => { const to = map(id); if (to !== id) dChanged = true; return to; });
+    d.main = remapBag(d.main); d.side = remapBag(d.side);
+  }
+  if (dChanged) { store.set('rb.decks', ds); decks = ds; }
 }
 
 function indexCards(data) {
@@ -336,7 +362,7 @@ function renderSettings() {
       </div>
       <div class="section">
         <h2>Données des cartes</h2>
-        <p>${CARDS.length} cartes · source : Riftcodex (non officielle). Textes en anglais.</p>
+        <p>${CARDS.length} cartes · source : RiftHunt (données officielles de Riot, tous les sets dont Radiance). Textes en anglais.</p>
         <button type="button" class="btn" id="update">Chercher de nouvelles cartes</button>
         <p id="upMsg" aria-live="polite"></p>
       </div>
@@ -382,20 +408,28 @@ async function downloadImages(urlFor, doneText) {
   btns.forEach((b) => { b.disabled = false; });
 }
 
-// Récupère la liste à jour depuis l'API Riftcodex (si le réseau et l'API le permettent).
+// Récupère la liste à jour depuis RiftHunt (données officielles de Riot, tous les sets). Les cartes déjà connues gardent leur identifiant.
 async function updateCards() {
   const msg = $('#upMsg', otherEl);
   msg.textContent = 'Recherche en cours…';
   try {
-    const all = [];
-    for (let page = 1; page < 60; page++) {
-      const r = await fetch(`https://api.riftcodex.com/cards?page=${page}&size=100`);
-      if (!r.ok) throw new Error(r.status);
-      const j = await r.json();
-      all.push(...j.items);
-      if (page >= j.pages) break;
-    }
-    const data = all.map(convertApiCard);
+    const r = await fetch('https://api.rifthunt.com/bulk/cards');
+    if (!r.ok) throw new Error(r.status);
+    const fresh = (await r.json()).cards;
+    const key = (n) => norm(n).replace(/\s*[-,–]\s*/g, ' - ').replace(/\s+/g, ' ').trim();
+    const base = (n) => key(n.replace(/\s*\([^)]*\)\s*$/, ''));
+    const byRid = new Map();
+    for (const c of CARDS) { if (!byRid.has(c.rid)) byRid.set(c.rid, []); byRid.get(c.rid).push(c); }
+    const used = new Set();
+    const data = fresh.map((x) => {
+      const cands = (byRid.get(x.riftboundId) || []).filter((c) => !used.has(c.id));
+      const prev = cands.find((c) => key(c.name) === key(x.name)) || cands.find((c) => base(c.name) === base(x.name)) || (cands.length === 1 ? cands[0] : null);
+      const card = convertRH(x, prev);
+      if (used.has(card.id)) card.id = `${x.riftboundId}~${String(x.printing_id).slice(0, 8)}`;
+      used.add(card.id);
+      return card;
+    });
+    for (const c of CARDS) if (!used.has(c.id)) { const { _search, _base, ...rest } = c; data.push(rest); }
     const before = CARDS.length;
     const cache = await caches.open(DATA_CACHE);
     await cache.put('cards.json', new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }));
@@ -407,20 +441,20 @@ async function updateCards() {
   }
 }
 
-function convertApiCard(c) {
+function convertRH(x, prev) {
   const unesc = (s) => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
-  const rich = c.text?.rich || '';
+  const rich = x.rich || '';
   let text = (rich.match(/<p>([\s\S]*?)<\/p>/g) || (rich ? [rich] : [])).map((p) => unesc(p.replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '')).trim()).filter(Boolean);
-  if (!text.length && c.text?.plain) text = [c.text.plain];
+  if (!text.length && x.text) text = [x.text];
   if (text.length === 1 && text[0] === '[NO TEXT]') text = [];
-  const md = c.metadata || {};
+  const [head, ...rest] = x.name.split(', ');
+  const display = rest.length && (x.tags || []).includes(head) ? `${head} - ${rest.join(', ')}` : x.name;
   return {
-    id: c.id, rid: c.riftbound_id, name: c.name, set: c.set.set_id, setName: c.set.label, num: c.collector_number,
-    type: c.classification.type, super: c.classification.supertype, rarity: c.classification.rarity, domains: c.classification.domain || [],
-    energy: c.attributes.energy, might: c.attributes.might, power: c.attributes.power, text,
-    flavour: c.text?.flavour ? unesc(c.text.flavour) : null, artist: c.media?.artist, img: c.media?.image_url, tags: c.tags || [],
-    variant: md.signature ? 'signature' : md.overnumbered ? 'overnumbered' : md.alternate_art ? 'alt' : null,
-    landscape: c.orientation === 'landscape',
+    id: prev ? prev.id : x.riftboundId, rid: x.riftboundId, name: prev ? prev.name : display, set: x.set, setName: x.setName, num: x.num,
+    type: x.type, super: x.supertype, rarity: x.rarity, domains: x.domains || [], energy: x.energy, might: x.might, power: x.power, text,
+    flavour: x.flavour ? unesc(x.flavour) : null, artist: x.artist, img: x.imgUrl, tags: x.tags || [],
+    variant: x.sig || x.variant === 'signature' ? 'signature' : x.over || x.variant === 'overnumbered' ? 'overnumbered' : x.alt || ['alternate', 'showcase'].includes(x.variant) ? 'alt' : null,
+    landscape: x.orientation === 'landscape',
   };
 }
 
@@ -1374,7 +1408,7 @@ async function start() {
   view.append(listEl, otherEl);
   otherEl.hidden = true;
   listEl.innerHTML = '<p class="empty">Chargement des cartes…</p>';
-  try { await loadCards(); }
+  try { await loadCards(); await migrateIds(); }
   catch { listEl.innerHTML = '<p class="empty">Impossible de charger les cartes. Vérifie ta connexion pour le tout premier lancement.</p>'; return; }
   buildList();
   refreshList();
