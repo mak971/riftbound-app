@@ -134,3 +134,42 @@ select { height: 40px; background: var(--field); border: 1px solid var(--line); 
 .tile-num { font-size: 11px; color: var(--muted); }
 .tile-count { position: absolute; top: 6px; right: 6px; min-width: 28px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .tile-minus { position: absolute; top: 2px; left: 2px; width: 36px; height: 36px; border-radius: 18px; border: 0; background: rgba(11, 15, 26, .85); color: var(--ink); font-size: 18px; }
+
+/* Duel */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.field input { height: 46px; padding: 0 12px; background: var(--field); border: 1px solid var(--line); border-radius: 10px; font-size: 16px; color: var(--ink); }
+.chip.radio { display: inline-flex; align-items: center; gap: 6px; height: auto; min-height: 40px; }
+.chip.radio input { accent-color: var(--accent); }
+.chip.radio:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+.btn.big { height: 52px; font-size: 16px; }
+.btn.danger { color: #FF8A7A; border-color: #5A2A2A; }
+body.duel-on .tabbar { display: none; }
+body.duel-on #view { padding-bottom: 0; }
+.board { height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); position: relative; }
+.side { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 16px 20px; }
+.side-opp { transform: rotate(180deg); background: #121a2e; }
+.side-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.side-name { font-family: var(--head); font-weight: 700; font-size: 18px; }
+.side-legend { flex: 1; font-size: 12px; color: var(--muted); }
+.side-wins { color: var(--accent); letter-spacing: 3px; }
+.score-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.score { display: flex; align-items: baseline; gap: 6px; }
+.score .pts { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 96px; font-weight: 700; line-height: 1; color: var(--ink); min-width: 1.2em; text-align: center; }
+.score .of { font-size: 18px; color: var(--muted); }
+.score-btn { width: 76px; height: 76px; border-radius: 38px; border: 1px solid var(--line); background: var(--panel); font-size: 34px; }
+.score-btn.plus { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.track { height: 8px; border-radius: 4px; background: var(--field); overflow: hidden; }
+.track div { height: 100%; background: var(--accent); transition: width .2s; }
+.xp-row { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.xp-btn { width: 48px; height: 48px; border-radius: 24px; border: 1px solid var(--line); background: transparent; font-size: 22px; }
+.xp { min-width: 90px; text-align: center; font-size: 24px; font-weight: 600; }
+.xp-l { font-size: 13px; color: var(--muted); font-weight: 500; }
+.mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--bg-deep); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.mid-btn { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; font-size: 13px; }
+.mid-btn:disabled { opacity: .4; }
+.mid-info { font-size: 13px; color: var(--muted); }
+.overlay { position: absolute; inset: 0; background: rgba(7, 10, 18, .82); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 30; }
+.overlay[hidden] { display: none; }
+.overlay-box { width: 100%; max-width: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.overlay-box h2 { margin: 0; font-family: var(--head); color: var(--accent); font-size: 22px; }
+.overlay-box p { margin: 0 0 6px; color: var(--muted); }

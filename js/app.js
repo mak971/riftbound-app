@@ -559,10 +559,188 @@ function tileHtml(c) {
   </div>`;
 }
 
+// ---------- Duel ----------
+// Format standard 1v1 : 8 points pour gagner (2v2 : 11). L'XP repart de 0 à chaque partie.
+const duelPrefs = Object.assign({ me: 'Moi', myLegend: '', target: 8, bestOf: 3 }, store.get('rb.duelPrefs', {}));
+let duel = store.get('rb.duel', null);
+const saveDuel = () => store.set('rb.duel', duel);
+const legendNames = () => [...new Set(CARDS.filter((c) => c.type === 'Legend').map((c) => c.name.replace(/\s*\([^)]*\)\s*$/, '')))].sort();
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { /* non supporté */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && duel && location.hash.startsWith('#/duel')) keepAwake(true); });
+
+function renderDuel() {
+  document.body.classList.toggle('duel-on', !!duel);
+  if (!duel) { keepAwake(false); renderDuelSetup(); return; }
+  keepAwake(true);
+  renderDuelBoard();
+}
+
+function renderDuelSetup() {
+  const legends = legendNames().map((n) => `<option value="${esc(n)}"></option>`).join('');
+  otherEl.innerHTML = `
+    <form class="page" id="duelForm" autocomplete="off">
+      <h1>Duel</h1>
+      <div class="section">
+        <h2>Moi</h2>
+        <label class="field"><span>Nom</span><input name="me" value="${esc(duelPrefs.me)}" maxlength="24" required></label>
+        <label class="field"><span>Ma légende</span><input name="myLegend" list="legends" value="${esc(duelPrefs.myLegend)}" placeholder="Ex. Jinx - Loose Cannon"></label>
+      </div>
+      <div class="section">
+        <h2>Adversaire</h2>
+        <label class="field"><span>Nom</span><input name="opp" value="" maxlength="24" placeholder="Adversaire"></label>
+        <label class="field"><span>Sa légende</span><input name="oppLegend" list="legends" value="" placeholder="Pour suivre tes matchups"></label>
+      </div>
+      <div class="section">
+        <h2>Format</h2>
+        <div class="chips" style="flex-wrap:wrap" role="radiogroup" aria-label="Format">
+          <label class="chip radio"><input type="radio" name="bestOf" value="1" ${duelPrefs.bestOf === 1 ? 'checked' : ''}> Une partie</label>
+          <label class="chip radio"><input type="radio" name="bestOf" value="3" ${duelPrefs.bestOf === 3 ? 'checked' : ''}> Match en 3 manches (BO3)</label>
+        </div>
+        <label class="field"><span>Points pour gagner</span><input name="target" type="number" inputmode="numeric" min="1" max="30" value="${duelPrefs.target}"></label>
+      </div>
+      <datalist id="legends">${legends}</datalist>
+      <button class="btn primary big" type="submit">Commencer</button>
+    </form>`;
+  $('#duelForm', otherEl).addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    Object.assign(duelPrefs, { me: f.get('me').trim() || 'Moi', myLegend: f.get('myLegend').trim(), target: Math.max(1, Number(f.get('target')) || 8), bestOf: Number(f.get('bestOf')) || 1 });
+    store.set('rb.duelPrefs', duelPrefs);
+    duel = {
+      startedAt: new Date().toISOString(), target: duelPrefs.target, bestOf: duelPrefs.bestOf,
+      me: { name: duelPrefs.me, legend: duelPrefs.myLegend }, opp: { name: f.get('opp').trim() || 'Adversaire', legend: f.get('oppLegend').trim() },
+      games: [], cur: { me: { pts: 0, xp: 0 }, opp: { pts: 0, xp: 0 } }, undo: [],
+    };
+    saveDuel();
+    renderDuel();
+  });
+}
+
+const wins = (who) => duel.games.filter((g) => g.winner === who).length;
+const needed = () => Math.floor(duel.bestOf / 2) + 1;
+const matchOver = () => wins('me') >= needed() || wins('opp') >= needed();
+
+function sideHtml(who) {
+  const p = duel[who], s = duel.cur[who];
+  const pct = Math.min(100, (s.pts / duel.target) * 100);
+  return `<section class="side side-${who}" aria-label="${esc(p.name)}">
+    <div class="side-head"><span class="side-name">${esc(p.name)}</span><span class="side-legend">${esc(p.legend || '')}</span><span class="side-wins" aria-label="Manches gagnées">${'●'.repeat(wins(who))}${'○'.repeat(Math.max(0, needed() - wins(who)))}</span></div>
+    <div class="score-row">
+      <button type="button" class="score-btn" data-act="pts" data-who="${who}" data-d="-1" aria-label="Retirer un point à ${esc(p.name)}">−</button>
+      <div class="score" aria-live="polite"><span class="pts">${s.pts}</span><span class="of">/ ${duel.target}</span></div>
+      <button type="button" class="score-btn plus" data-act="pts" data-who="${who}" data-d="1" aria-label="Ajouter un point à ${esc(p.name)}">+</button>
+    </div>
+    <div class="track"><div style="width:${pct}%"></div></div>
+    <div class="xp-row">
+      <button type="button" class="xp-btn" data-act="xp" data-who="${who}" data-d="-1" aria-label="Retirer 1 XP à ${esc(p.name)}">−</button>
+      <span class="xp"><span class="xp-l">XP</span> ${s.xp}</span>
+      <button type="button" class="xp-btn" data-act="xp" data-who="${who}" data-d="1" aria-label="Ajouter 1 XP à ${esc(p.name)}">+</button>
+    </div>
+  </section>`;
+}
+
+function renderDuelBoard() {
+  const gameNo = duel.games.length + 1;
+  const winner = duel.cur.me.pts >= duel.target ? 'me' : duel.cur.opp.pts >= duel.target ? 'opp' : null;
+  otherEl.innerHTML = `
+    <div class="board">
+      ${sideHtml('opp')}
+      <div class="mid">
+        <button type="button" class="mid-btn" data-act="undo" ${duel.undo.length ? '' : 'disabled'}>Annuler</button>
+        <span class="mid-info">${duel.bestOf > 1 ? `Manche ${gameNo} · ${wins('me')}-${wins('opp')}` : 'Partie unique'}</span>
+        <button type="button" class="mid-btn" data-act="menu">Terminer</button>
+      </div>
+      ${sideHtml('me')}
+      ${winner ? `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+        <div class="overlay-box">
+          <h2 id="winTitle">${esc(duel[winner].name)} gagne ${duel.bestOf > 1 ? 'la manche' : 'la partie'} !</h2>
+          <p>${duel.cur.me.pts} à ${duel.cur.opp.pts}</p>
+          <button type="button" class="btn primary big" data-act="confirmGame" data-who="${winner}">Valider</button>
+          <button type="button" class="btn" data-act="undo">Annuler le dernier point</button>
+        </div>
+      </div>` : ''}
+      <div class="overlay" id="menu" hidden role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+        <div class="overlay-box">
+          <h2 id="menuTitle">Terminer ${duel.bestOf > 1 ? 'la manche' : 'la partie'}</h2>
+          <button type="button" class="btn primary" data-act="forceWin" data-who="me">J'ai gagné (abandon adverse)</button>
+          <button type="button" class="btn" data-act="forceWin" data-who="opp">J'ai perdu (j'abandonne)</button>
+          ${duel.games.length ? '<button type="button" class="btn" data-act="saveNow">Arrêter et enregistrer le match tel quel</button>' : ''}
+          <button type="button" class="btn danger" data-act="discard">Quitter sans enregistrer</button>
+          <button type="button" class="btn" data-act="closeMenu">Reprendre</button>
+        </div>
+      </div>
+    </div>`;
+  otherEl.querySelector('.board').addEventListener('click', onDuelClick);
+}
+
+function onDuelClick(e) {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const { act, who } = b.dataset;
+  if (act === 'pts' || act === 'xp') {
+    const s = duel.cur[who];
+    const v = Math.max(0, s[act] + Number(b.dataset.d));
+    if (v === s[act]) return;
+    duel.undo.push(JSON.stringify(duel.cur));
+    if (duel.undo.length > 100) duel.undo.shift();
+    s[act] = v;
+    if (navigator.vibrate) navigator.vibrate(12);
+  } else if (act === 'undo') {
+    const prev = duel.undo.pop();
+    if (prev) duel.cur = JSON.parse(prev);
+  } else if (act === 'menu') { $('#menu', otherEl).hidden = false; return; }
+  else if (act === 'closeMenu') { $('#menu', otherEl).hidden = true; return; }
+  else if (act === 'confirmGame' || act === 'forceWin') {
+    duel.games.push({ winner: who, me: duel.cur.me.pts, opp: duel.cur.opp.pts, conceded: act === 'forceWin' });
+    duel.cur = { me: { pts: 0, xp: 0 }, opp: { pts: 0, xp: 0 } };
+    duel.undo = [];
+    if (matchOver()) { finishMatch(); return; }
+  } else if (act === 'saveNow') { finishMatch(); return; }
+  else if (act === 'discard') {
+    if (!confirmDiscard) { confirmDiscard = true; b.textContent = 'Touche encore pour confirmer'; setTimeout(() => { confirmDiscard = false; }, 4000); return; }
+    confirmDiscard = false; duel = null; saveDuel(); renderDuel(); return;
+  }
+  saveDuel();
+  renderDuelBoard();
+}
+let confirmDiscard = false;
+
+function finishMatch() {
+  const w = wins('me'), l = wins('opp');
+  const record = {
+    id: Date.now().toString(36), date: duel.startedAt, endedAt: new Date().toISOString(),
+    me: duel.me, opp: duel.opp, bestOf: duel.bestOf, target: duel.target, games: duel.games,
+    result: w > l ? 'win' : w < l ? 'loss' : 'draw',
+  };
+  const matches = store.get('rb.matches', []);
+  matches.push(record);
+  store.set('rb.matches', matches);
+  duel = null; saveDuel();
+  document.body.classList.remove('duel-on');
+  keepAwake(false);
+  const label = { win: 'Victoire', loss: 'Défaite', draw: 'Match nul' }[record.result];
+  otherEl.innerHTML = `<div class="page">
+    <h1>${label}</h1>
+    <div class="section">
+      <p style="font-size:15px;color:var(--ink)">${esc(record.me.name)} ${w} – ${l} ${esc(record.opp.name)}</p>
+      <p>${esc(record.me.legend || 'Légende non renseignée')} contre ${esc(record.opp.legend || 'légende non renseignée')}</p>
+      <p>${record.games.map((g, i) => `Manche ${i + 1} : ${g.me} – ${g.opp}${g.conceded ? ' (abandon)' : ''}`).join('<br>')}</p>
+    </div>
+    <p class="count">Match enregistré. L'historique et l'analyse des matchups arriveront avec la prochaine fonction.</p>
+    <button type="button" class="btn primary big" id="again">Nouveau duel</button>
+  </div>`;
+  $('#again', otherEl).addEventListener('click', renderDuel);
+}
+
 // ---------- Pages à venir ----------
 const SOON = {
   decks: ['Decks', 'Ici tu pourras créer et ranger tes decklists.'],
-  duel: ['Duel', 'Ici tu pourras compter les points et l\'XP pendant tes parties, puis enregistrer le résultat du match.'],
 };
 
 // ---------- Routage ----------
@@ -570,6 +748,7 @@ let listDirty = false;
 function route() {
   const [, page = 'cartes', arg] = location.hash.split('/');
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page)));
+  if (page !== 'duel') document.body.classList.remove('duel-on');
   if (page === 'cartes') {
     otherEl.hidden = true; listEl.hidden = false;
     if (listDirty) { listDirty = false; const keep = shown; refreshList(); renderMore(keep); }
@@ -580,6 +759,7 @@ function route() {
   listEl.hidden = true; otherEl.hidden = false;
   if (page === 'carte') renderDetail(arg);
   else if (page === 'reglages') renderSettings();
+  else if (page === 'duel') renderDuel();
   else if (page === 'collection') { if (arg) renderSet(decodeURIComponent(arg)); else renderCollection(); }
   else if (SOON[page]) otherEl.innerHTML = `<div class="soon"><h1>${SOON[page][0]}</h1><p>${SOON[page][1]}</p><p>Bientôt disponible.</p></div>`;
   else { location.hash = '#/cartes'; return; }
