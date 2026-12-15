@@ -45,8 +45,14 @@ const domColor = (d) => `var(--${(d || 'colorless').toLowerCase()})`;
 const thumbUrl = (c) => c.img ? `${c.img}&w=160&fm=webp&q=75` : '';
 const largeUrl = (c) => c.img ? `${c.img}&w=744&fm=webp&q=85` : '';
 // Si le CDN refuse les paramètres de redimensionnement, on retombe sur l'image d'origine.
-window.rbImgFallback = (img) => { const raw = img.dataset.raw; if (raw && img.src !== raw) img.src = raw; else img.remove(); };
-const imgTag = (src, raw, alt, lazy = true) => src ? `<img src="${esc(src)}" data-raw="${esc(raw)}" alt="${esc(alt)}" ${lazy ? 'loading="lazy"' : ''} decoding="async" onerror="rbImgFallback(this)">` : '';
+// Hors connexion, la grande image peut manquer : on essaie ensuite l'original puis la miniature déjà téléchargée.
+window.rbImgFallback = (img) => {
+  const alts = (img.dataset.alts || '').split(' ').filter(Boolean);
+  const next = alts.shift();
+  img.dataset.alts = alts.join(' ');
+  if (next) img.src = next; else img.remove();
+};
+const imgTag = (src, alts, alt, lazy = true) => src ? `<img src="${esc(src)}" data-alts="${esc([].concat(alts).filter(Boolean).join(' '))}" alt="${esc(alt)}" ${lazy ? 'loading="lazy"' : ''} decoding="async" onerror="rbImgFallback(this)">` : '';
 const costBucket = (c) => c.energy == null ? null : c.energy >= 7 ? '7+' : String(c.energy);
 const icon = (name) => ({
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
@@ -268,7 +274,7 @@ function renderDetail(id) {
       <a class="icon-btn" href="#/reglages" aria-label="Réglages de la fiche">${icon('gear')}</a>
     </div>
     <article class="detail">
-      ${F.image && c.img ? `<div class="art${c.landscape ? ' land' : ''}">${imgTag(largeUrl(c), c.img, c.name, false)}</div>` : ''}
+      ${F.image && c.img ? `<div class="art${c.landscape ? ' land' : ''}">${imgTag(largeUrl(c), [c.img, thumbUrl(c)], c.name, false)}</div>` : ''}
       <div>
         <h1>${esc(c.name)}</h1>
         <div class="sub">${esc(type)}${c.variant ? ` · ${esc(VARIANT_FR[c.variant])}` : ''}</div>
@@ -326,8 +332,9 @@ function renderSettings() {
       </div>
       <div class="section">
         <h2>Hors connexion</h2>
-        <p>Les cartes et leurs textes sont toujours disponibles hors connexion. Les images sont gardées dès que tu les as vues une fois. Tu peux aussi télécharger toutes les miniatures d'un coup (à faire en Wi-Fi).</p>
+        <p>Les cartes et leurs textes sont toujours disponibles hors connexion. Les images sont gardées dès que tu les as vues une fois avec du réseau. Tu peux aussi tout télécharger d'un coup (à faire en Wi-Fi) : les miniatures pour la liste, et les grandes illustrations pour la fiche carte.</p>
         <button type="button" class="btn primary" id="dlImgs">Télécharger toutes les miniatures</button>
+        <button type="button" class="btn" id="dlLarge">Télécharger aussi les grandes illustrations (plus lourd)</button>
         <div class="progress" hidden id="dlBar"><div></div></div>
         <p id="dlMsg" aria-live="polite"></p>
       </div>
@@ -341,7 +348,8 @@ function renderSettings() {
   $('#back', otherEl).addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = '#/cartes'; });
   otherEl.addEventListener('change', onSettingsChange);
   otherEl.querySelectorAll('[data-accent]').forEach((b) => b.addEventListener('click', () => { settings.accent = b.dataset.accent; saveSettings(); renderSettings(); }));
-  $('#dlImgs', otherEl).addEventListener('click', downloadThumbs);
+  $('#dlImgs', otherEl).addEventListener('click', () => downloadImages(thumbUrl, 'Toutes les miniatures sont disponibles hors connexion.'));
+  $('#dlLarge', otherEl).addEventListener('click', () => downloadImages(largeUrl, 'Toutes les grandes illustrations sont disponibles hors connexion.'));
   $('#update', otherEl).addEventListener('click', updateCards);
 }
 
@@ -353,12 +361,12 @@ function onSettingsChange(e) {
   listDirty = true;
 }
 
-async function downloadThumbs() {
-  const btn = $('#dlImgs', otherEl), bar = $('#dlBar', otherEl), msg = $('#dlMsg', otherEl);
+async function downloadImages(urlFor, doneText) {
+  const btns = [$('#dlImgs', otherEl), $('#dlLarge', otherEl)], bar = $('#dlBar', otherEl), msg = $('#dlMsg', otherEl);
   if (!('caches' in window)) { msg.textContent = 'Ton navigateur ne permet pas le stockage hors connexion.'; return; }
-  btn.disabled = true; bar.hidden = false;
+  btns.forEach((b) => { b.disabled = true; }); bar.hidden = false;
   const cache = await caches.open(IMG_CACHE);
-  const urls = CARDS.filter((c) => c.img).map(thumbUrl);
+  const urls = CARDS.filter((c) => c.img).map(urlFor);
   let done = 0, failed = 0;
   const worker = async () => {
     while (urls.length) {
@@ -374,8 +382,8 @@ async function downloadThumbs() {
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  if (msg.isConnected) msg.textContent = failed ? `Terminé, ${failed} image(s) non récupérée(s). Relance plus tard pour compléter.` : 'Toutes les miniatures sont disponibles hors connexion.';
-  btn.disabled = false;
+  if (msg.isConnected) msg.textContent = failed ? `Terminé, ${failed} image(s) non récupérée(s). Relance plus tard pour compléter.` : doneText;
+  btns.forEach((b) => { b.disabled = false; });
 }
 
 // Récupère la liste à jour depuis l'API Riftcodex (si le réseau et l'API le permettent).
