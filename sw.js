@@ -1,5 +1,5 @@
 /* Service worker : rend l'appli utilisable hors connexion. */
-const VERSION = 'v7';
+const VERSION = 'v8';
 const SHELL = `rb-shell-${VERSION}`;
 const IMG = 'rb-img-v1';
 const FONTS = 'rb-fonts-v1';

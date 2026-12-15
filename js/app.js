@@ -559,6 +559,266 @@ function tileHtml(c) {
   </div>`;
 }
 
+// ---------- Decklists ----------
+// Règles officielles (Core Rules 103) : 1 légende, 1 champion choisi lié à la légende, deck principal d'au moins 40 cartes
+// (champion compris), 3 exemplaires max par nom, cartes limitées aux 2 domaines de la légende, 3 cartes Signature max
+// (du champion de la légende), 12 runes des domaines de la légende, 3 champs de bataille différents.
+let decks = store.get('rb.decks', []);
+const saveDecks = () => store.set('rb.decks', decks);
+const deckById = (id) => decks.find((d) => d.id === id);
+let pickerQ = '';
+
+// Une seule version par nom (la version de base) pour les listes de choix.
+function baseCards(filter) {
+  const seen = new Set(), out = [];
+  for (const c of CARDS) {
+    if (c.variant || !filter(c)) continue;
+    const k = c.name.replace(/\s*\([^)]*\)\s*$/, '');
+    if (seen.has(k)) continue;
+    seen.add(k); out.push(c);
+  }
+  return out;
+}
+const cardKey = (c) => c.name.replace(/\s*\([^)]*\)\s*$/, '');
+const ownedByName = (() => {
+  let cache = null, sig = '';
+  return (name) => {
+    const s = JSON.stringify(owned);
+    if (!cache || s !== sig) {
+      sig = s; cache = new Map();
+      for (const [id, n] of Object.entries(owned)) { const c = BY_ID.get(id); if (c) cache.set(cardKey(c), (cache.get(cardKey(c)) || 0) + n); }
+    }
+    return cache.get(name) || 0;
+  };
+})();
+const legendTag = (leg) => leg?.tags?.[0] || '';
+const fitsIdentity = (c, leg) => c.domains.every((d) => d === 'Colorless' || leg.domains.includes(d));
+const isMainCard = (c) => ['Unit', 'Spell', 'Gear'].includes(c.type) && c.super !== 'Token';
+
+function deckCounts(d) {
+  const byName = new Map();
+  const add = (c, n) => byName.set(cardKey(c), (byName.get(cardKey(c)) || 0) + n);
+  const champ = BY_ID.get(d.championId);
+  if (champ) add(champ, 1);
+  for (const [id, n] of Object.entries(d.main)) { const c = BY_ID.get(id); if (c) add(c, n); }
+  return byName;
+}
+const mainTotal = (d) => Object.values(d.main).reduce((a, b) => a + b, 0) + (d.championId ? 1 : 0);
+const runeTotal = (d) => Object.values(d.runes).reduce((a, b) => a + b, 0);
+
+function validateDeck(d) {
+  const leg = BY_ID.get(d.legendId);
+  const issues = [];
+  if (!leg) return ['Choisis une légende.'];
+  const champ = BY_ID.get(d.championId);
+  if (!champ) issues.push('Choisis ton champion (unité champion liée à ta légende).');
+  const total = mainTotal(d);
+  if (total < 40) issues.push(`Deck principal : ${total} / 40 cartes minimum.`);
+  for (const [name, n] of deckCounts(d)) if (n > 3) issues.push(`${name} : ${n} exemplaires (3 maximum).`);
+  const off = Object.keys(d.main).map((id) => BY_ID.get(id)).filter((c) => c && !fitsIdentity(c, leg));
+  if (off.length) issues.push(`Hors de tes domaines : ${off.map((c) => c.name).join(', ')}.`);
+  const sig = Object.entries(d.main).reduce((a, [id, n]) => a + (BY_ID.get(id)?.super === 'Signature' ? n : 0), 0);
+  if (sig > 3) issues.push(`${sig} cartes Signature (3 maximum au total).`);
+  const badSig = Object.keys(d.main).map((id) => BY_ID.get(id)).filter((c) => c?.super === 'Signature' && !c.tags.includes(legendTag(leg)));
+  if (badSig.length) issues.push(`Signature d'un autre champion : ${badSig.map((c) => c.name).join(', ')}.`);
+  if (runeTotal(d) !== 12) issues.push(`Runes : ${runeTotal(d)} / 12.`);
+  const bf = d.battlefields.map((id) => BY_ID.get(id)).filter(Boolean);
+  if (bf.length !== 3) issues.push(`Champs de bataille : ${bf.length} / 3.`);
+  else if (new Set(bf.map(cardKey)).size < 3) issues.push('Les 3 champs de bataille doivent être différents.');
+  return issues;
+}
+
+function missingCards(d) {
+  const out = [];
+  for (const [name, n] of deckCounts(d)) { const have = ownedByName(name); if (have < n) out.push({ name, need: n - have }); }
+  for (const id of d.battlefields) { const c = BY_ID.get(id); if (c && !ownedByName(cardKey(c))) out.push({ name: c.name, need: 1 }); }
+  const leg = BY_ID.get(d.legendId);
+  if (leg && !ownedByName(cardKey(leg))) out.push({ name: leg.name, need: 1 });
+  return out;
+}
+
+function newDeck(legendId) {
+  const leg = BY_ID.get(legendId);
+  const d = { id: Date.now().toString(36), name: `Deck ${baseLegendName(leg.name)}`, legendId, championId: null, battlefields: [], runes: Object.fromEntries(leg.domains.map((x) => [x, 12 / leg.domains.length])), main: {}, notes: '', updatedAt: new Date().toISOString() };
+  const champs = championsFor(leg);
+  if (champs.length === 1) d.championId = champs[0].id;
+  decks.push(d); saveDecks();
+  return d;
+}
+const championsFor = (leg) => baseCards((c) => c.type === 'Unit' && c.super === 'Champion' && c.tags.includes(legendTag(leg)) && fitsIdentity(c, leg));
+const touch = (d) => { d.updatedAt = new Date().toISOString(); saveDecks(); };
+
+function renderDecks() {
+  otherEl.innerHTML = `
+    <div class="page">
+      <div class="title-row"><h1>Decks</h1><a class="btn primary" href="#/decks/nouveau" style="display:inline-flex;align-items:center;text-decoration:none">Nouveau deck</a></div>
+      ${decks.length ? `<div class="matches">${decks.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((d) => {
+        const leg = BY_ID.get(d.legendId), issues = validateDeck(d), miss = missingCards(d).reduce((a, x) => a + x.need, 0);
+        return `<a class="stat-line" href="#/deck/${esc(d.id)}" style="text-decoration:none;color:inherit">
+          ${legendThumb(leg ? baseLegendName(leg.name) : '')}
+          <span class="stat-main"><span class="stat-name">${esc(d.name)}</span>
+          <span class="count">${esc(leg ? baseLegendName(leg.name) : '')} · ${mainTotal(d)} cartes</span>
+          <span class="count ${issues.length ? 'warn' : 'ok'}">${issues.length ? `${issues.length} point${issues.length > 1 ? 's' : ''} à corriger` : 'Deck valide'}${miss ? ` · il te manque ${miss} carte${miss > 1 ? 's' : ''}` : ' · complet dans ta collection'}</span></span>
+        </a>`;
+      }).join('')}</div>` : '<p class="empty">Aucun deck pour l\'instant. Crée ton premier deck en choisissant une légende.</p>'}
+    </div>`;
+}
+
+// Liste de choix générique (légende, champ de bataille, cartes du deck principal).
+function renderPicker(kind, deck) {
+  const leg = deck && BY_ID.get(deck.legendId);
+  const filter = {
+    legend: (c) => c.type === 'Legend',
+    battlefield: (c) => c.type === 'Battlefield',
+    main: (c) => isMainCard(c) && fitsIdentity(c, leg) && (c.super !== 'Signature' || c.tags.includes(legendTag(leg))),
+  }[kind];
+  const words = norm(pickerQ).split(/\s+/).filter(Boolean);
+  const list = baseCards(filter).filter((c) => words.every((w) => c._search.includes(w)));
+  if (kind === 'main') list.sort((a, b) => (a.energy ?? 99) - (b.energy ?? 99) || a.name.localeCompare(b.name));
+  const counts = deck ? deckCounts(deck) : new Map();
+  const title = { legend: 'Choisir une légende', battlefield: 'Choisir un champ de bataille', main: 'Ajouter des cartes' }[kind];
+  const back = deck ? `#/deck/${deck.id}` : '#/decks';
+  otherEl.innerHTML = `
+    <div class="top">
+      <div class="title-row">
+        <a class="icon-btn" href="${back}" aria-label="Retour">${icon('back')}</a>
+        <h1 style="flex:1;font-size:20px">${title}</h1>
+        ${kind === 'main' ? `<span class="count" id="pkTotal">${mainTotal(deck)} / 40</span>` : ''}
+      </div>
+      <label class="search">${icon('search')}<input id="pq" type="search" placeholder="Nom, texte, mot-clé…" aria-label="Rechercher" value="${esc(pickerQ)}" autocomplete="off"></label>
+      ${kind === 'main' ? `<p class="count" style="margin:0">Seules les cartes de tes domaines (${leg.domains.map((x) => DOMAIN_FR[x]).join(' / ')}) sont proposées.</p>` : ''}
+    </div>
+    <div class="list" id="pk">${list.slice(0, 300).map((c) => pickRow(c, kind, deck, counts)).join('') || '<p class="empty">Aucune carte.</p>'}</div>`;
+  const q = $('#pq', otherEl);
+  let t;
+  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { pickerQ = q.value; renderPicker(kind, deck); const n = $('#pq', otherEl); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); });
+  $('#pk', otherEl).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pick],[data-add]');
+    if (!b) return;
+    if (b.dataset.pick) {
+      if (kind === 'legend') { const d = newDeck(b.dataset.pick); pickerQ = ''; location.hash = `#/deck/${d.id}`; return; }
+      if (kind === 'battlefield') { if (deck.battlefields.length < 3) deck.battlefields.push(b.dataset.pick); touch(deck); pickerQ = ''; location.hash = `#/deck/${deck.id}`; return; }
+    }
+    const id = b.dataset.add, v = Math.max(0, (deck.main[id] || 0) + Number(b.dataset.d));
+    if (v) deck.main[id] = v; else delete deck.main[id];
+    touch(deck);
+    const c = BY_ID.get(id);
+    b.closest('.row-card').outerHTML = pickRow(c, kind, deck, deckCounts(deck));
+    $('#pkTotal', otherEl).textContent = `${mainTotal(deck)} / 40`;
+  });
+}
+
+function pickRow(c, kind, deck, counts) {
+  const have = ownedByName(cardKey(c));
+  const inDeck = kind === 'main' ? (counts.get(cardKey(c)) || 0) : 0;
+  const meta = [c.domains.map((d) => DOMAIN_FR[d] || d).join(' / '), TYPE_FR[c.type], c.super === 'Signature' ? 'Signature' : c.super === 'Champion' ? 'Champion' : null, `${have} possédée${have > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+  const main = `<span class="thumb${c.landscape ? ' land' : ''}" style="background:${domColor(c.domains[0])}">${imgTag(thumbUrl(c), c.img, '')}${c.energy != null ? `<span class="cost">${c.energy}</span>` : ''}</span>
+    <span class="row-main"><span class="row-name">${esc(c.name)}</span><span class="row-meta">${esc(meta)}</span>${c.text.length ? `<span class="row-text">${esc(plainRules(c))}</span>` : ''}</span>`;
+  if (kind !== 'main') return `<div class="row-card"><button type="button" class="pick-btn" data-pick="${c.id}">${main}</button></div>`;
+  return `<div class="row-card">${main}
+    <span class="stepper">
+      <button type="button" class="round" data-add="${c.id}" data-d="-1" aria-label="Retirer ${esc(c.name)}" ${c.id in deck.main ? '' : 'disabled'}>−</button>
+      <span class="n ${inDeck > 3 ? 'over' : ''}">${inDeck}</span>
+      <button type="button" class="round primary" data-add="${c.id}" data-d="1" aria-label="Ajouter ${esc(c.name)}" ${inDeck >= 3 ? 'disabled' : ''}>+</button>
+    </span></div>`;
+}
+
+function renderDeck(id, sub) {
+  const d = deckById(id);
+  if (!d) { location.hash = '#/decks'; return; }
+  if (sub === 'ajout') { renderPicker('main', d); return; }
+  if (sub === 'bf') { renderPicker('battlefield', d); return; }
+  const leg = BY_ID.get(d.legendId);
+  const issues = validateDeck(d), miss = missingCards(d);
+  const champs = championsFor(leg);
+  const counts = deckCounts(d);
+  const groups = ['Unit', 'Spell', 'Gear'].map((t) => ({ t, cards: Object.entries(d.main).map(([cid, n]) => ({ c: BY_ID.get(cid), n })).filter((x) => x.c && x.c.type === t).sort((a, b) => (a.c.energy ?? 99) - (b.c.energy ?? 99) || a.c.name.localeCompare(b.c.name)) }));
+  const curve = Array.from({ length: 8 }, (_, i) => Object.entries(d.main).reduce((a, [cid, n]) => { const e = BY_ID.get(cid)?.energy; return a + ((e != null && Math.min(e, 7) === i) ? n : 0); }, 0));
+  const maxC = Math.max(1, ...curve);
+  otherEl.innerHTML = `
+    <div class="detail-top">
+      <a class="icon-btn" href="#/decks" aria-label="Retour aux decks">${icon('back')}</a>
+      <input class="deck-name" id="dname" value="${esc(d.name)}" aria-label="Nom du deck" maxlength="40">
+    </div>
+    <div class="page" style="padding-top:0">
+      <div class="deck-hero">
+        ${legendThumb(baseLegendName(leg.name), 'leg leg-xl')}
+        <div class="stat-main">
+          <a href="#/carte/${leg.id}" class="stat-name" style="color:var(--ink)">${esc(baseLegendName(leg.name))}</a>
+          <div class="pills">${leg.domains.map((x) => `<span class="pill dom" style="background:${domColor(x)}">${DOMAIN_FR[x]}</span>`).join('')}</div>
+          <span class="count">${mainTotal(d)} cartes · ${runeTotal(d)} runes · ${d.battlefields.length} champs de bataille</span>
+        </div>
+      </div>
+      <div class="section ${issues.length ? 'warn-box' : 'ok-box'}">
+        <h2>${issues.length ? 'À corriger' : 'Deck valide'}</h2>
+        ${issues.length ? `<ul class="issues">${issues.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p>Ce deck respecte les règles de construction officielles.</p>'}
+        ${miss.length ? `<details><summary class="count" style="cursor:pointer">Il te manque ${miss.reduce((a, x) => a + x.need, 0)} carte(s) dans ta collection</summary><p style="margin-top:6px">${esc(miss.map((x) => `${x.need}× ${x.name}`).join(', '))}</p></details>` : '<p>Tu possèdes toutes les cartes de ce deck.</p>'}
+      </div>
+      <div class="section">
+        <h2>Champion choisi</h2>
+        ${champs.length ? `<select id="champ" aria-label="Champion choisi"><option value="">Choisir…</option>${champs.map((c) => `<option value="${c.id}" ${c.id === d.championId ? 'selected' : ''}>${esc(c.name)} (${c.energy ?? '–'})</option>`).join('')}</select>` : '<p>Aucun champion trouvé pour cette légende.</p>'}
+      </div>
+      <div class="section">
+        <h2>Runes (${runeTotal(d)} / 12)</h2>
+        ${leg.domains.map((x) => `<div class="toggle"><span><span class="dom-dot" style="background:${domColor(x)};margin-right:8px"></span>Rune ${DOMAIN_FR[x]}</span>
+          <span class="stepper"><button type="button" class="round" data-rune="${x}" data-d="-1" aria-label="Retirer une rune ${DOMAIN_FR[x]}">−</button><span class="n">${d.runes[x] || 0}</span><button type="button" class="round primary" data-rune="${x}" data-d="1" aria-label="Ajouter une rune ${DOMAIN_FR[x]}">+</button></span></div>`).join('')}
+      </div>
+      <div class="section">
+        <h2>Champs de bataille (${d.battlefields.length} / 3)</h2>
+        ${d.battlefields.map((bid, i) => { const c = BY_ID.get(bid); return c ? `<div class="toggle"><a href="#/carte/${c.id}" style="color:var(--ink)">${esc(c.name)}</a><button type="button" class="round" data-bfdel="${i}" aria-label="Retirer ${esc(c.name)}">×</button></div>` : ''; }).join('')}
+        ${d.battlefields.length < 3 ? `<a class="btn" href="#/deck/${d.id}/bf" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">Ajouter un champ de bataille</a>` : ''}
+      </div>
+      <div class="section">
+        <div class="title-row"><h2>Deck principal (${mainTotal(d)} / 40)</h2><a class="btn primary" href="#/deck/${d.id}/ajout" style="display:inline-flex;align-items:center;text-decoration:none">Ajouter</a></div>
+        <div class="curve" aria-label="Courbe d'énergie">${curve.map((n, i) => `<div class="curve-col"><span class="curve-n">${n || ''}</span><span class="curve-bar" style="height:${(n / maxC) * 60}px"></span><span class="curve-l">${i === 7 ? '7+' : i}</span></div>`).join('')}</div>
+        ${d.championId ? `<div class="deck-line"><span class="cost-s">${BY_ID.get(d.championId)?.energy ?? ''}</span><a href="#/carte/${d.championId}" class="deck-card">${esc(BY_ID.get(d.championId)?.name || '')}</a><span class="count">Champion · 1</span></div>` : ''}
+        ${groups.filter((g) => g.cards.length).map((g) => `<h3 class="deck-group">${TYPE_FR[g.t]}s (${g.cards.reduce((a, x) => a + x.n, 0)})</h3>${g.cards.map(({ c, n }) => {
+          const have = ownedByName(cardKey(c));
+          return `<div class="deck-line"><span class="cost-s">${c.energy ?? ''}</span><a href="#/carte/${c.id}" class="deck-card">${esc(c.name)}</a>${have < n ? `<span class="miss" title="Possédées : ${have}">manque ${n - have}</span>` : ''}
+            <span class="stepper"><button type="button" class="round" data-main="${c.id}" data-d="-1" aria-label="Retirer ${esc(c.name)}">−</button><span class="n">${n}</span><button type="button" class="round primary" data-main="${c.id}" data-d="1" aria-label="Ajouter ${esc(c.name)}" ${(counts.get(cardKey(c)) || 0) >= 3 ? 'disabled' : ''}>+</button></span></div>`;
+        }).join('')}`).join('')}
+      </div>
+      <div class="section">
+        <h2>Notes</h2>
+        <textarea id="dnotes" rows="3" placeholder="Plan de jeu, mulligan, idées…">${esc(d.notes)}</textarea>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="dcopy">Copier la liste</button>
+        <button type="button" class="btn" id="ddup">Dupliquer</button>
+        <button type="button" class="btn danger" id="ddel">Supprimer le deck</button>
+      </div>
+      <p id="dmsg" class="count" aria-live="polite"></p>
+    </div>`;
+  const page = otherEl;
+  $('#dname', page).addEventListener('change', (e) => { d.name = e.target.value.trim() || d.name; touch(d); });
+  $('#dnotes', page).addEventListener('change', (e) => { d.notes = e.target.value; touch(d); });
+  $('#champ', page)?.addEventListener('change', (e) => { d.championId = e.target.value || null; touch(d); renderDeck(id); });
+  page.querySelector('.page').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rune],[data-bfdel],[data-main],#dcopy,#ddup,#ddel');
+    if (!b) return;
+    if (b.dataset.rune) { const x = b.dataset.rune; d.runes[x] = Math.max(0, (d.runes[x] || 0) + Number(b.dataset.d)); }
+    else if (b.dataset.bfdel) d.battlefields.splice(Number(b.dataset.bfdel), 1);
+    else if (b.dataset.main) { const v = Math.max(0, (d.main[b.dataset.main] || 0) + Number(b.dataset.d)); if (v) d.main[b.dataset.main] = v; else delete d.main[b.dataset.main]; }
+    else if (b.id === 'dcopy') { copyDeck(d); return; }
+    else if (b.id === 'ddup') { const c = { ...JSON.parse(JSON.stringify(d)), id: Date.now().toString(36), name: `${d.name} (copie)` }; decks.push(c); touch(c); location.hash = `#/deck/${c.id}`; return; }
+    else if (b.id === 'ddel') {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Touche encore pour supprimer'; return; }
+      decks = decks.filter((x) => x.id !== d.id); saveDecks(); location.hash = '#/decks'; return;
+    }
+    touch(d);
+    const y = window.scrollY; renderDeck(id); window.scrollTo(0, y);
+  });
+}
+
+async function copyDeck(d) {
+  const leg = BY_ID.get(d.legendId), champ = BY_ID.get(d.championId);
+  const lines = [`# ${d.name}`, `Légende : ${leg?.name || ''}`, `Champion : ${champ?.name || ''}`, '', 'Deck principal :'];
+  for (const [cid, n] of Object.entries(d.main)) { const c = BY_ID.get(cid); if (c) lines.push(`${n} ${c.name}`); }
+  lines.push('', 'Champs de bataille :', ...d.battlefields.map((b) => BY_ID.get(b)?.name || ''), '', 'Runes :', ...Object.entries(d.runes).map(([x, n]) => `${n} ${x} Rune`));
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('#dmsg', otherEl).textContent = 'Liste copiée : tu peux la coller dans un message.'; }
+  catch { $('#dmsg', otherEl).textContent = 'La copie n\'est pas disponible sur cet appareil.'; }
+}
+
 // ---------- Duel ----------
 // Règles officielles : 1v1 et chacun pour soi (3 ou 4 joueurs) = 8 points ; 2v2 = 11 points par équipe.
 // L'XP est propre à chaque joueur et repart de 0 à chaque partie.
@@ -606,7 +866,7 @@ function newDraft(mode) {
   const m = MODES[mode];
   const sides = m.sides.map((names, si) => names.map((n, pi) => {
     const old = prev?.sides?.[si]?.[pi];
-    if (si === 0 && pi === 0) return { name: old?.name ?? duelPrefs.me, legend: old?.legend ?? duelPrefs.myLegend };
+    if (si === 0 && pi === 0) return { name: old?.name ?? duelPrefs.me, legend: old?.legend ?? duelPrefs.myLegend, deckId: old?.deckId ?? (deckById(duelPrefs.deckId) ? duelPrefs.deckId : '') };
     return { name: old?.name || '', legend: old?.legend || '', placeholder: n };
   }));
   return { mode, sides, bestOf: prev?.bestOf ?? duelPrefs.bestOf, target: m.target };
@@ -616,7 +876,9 @@ function renderDuelSetup() {
   if (!setupDraft) setupDraft = newDraft(MODES[duelPrefs.mode] ? duelPrefs.mode : '1v1');
   const d = setupDraft, m = MODES[d.mode];
   const legends = legendNames().map((n) => `<option value="${esc(n)}"></option>`).join('');
+  const deckSel = (p) => decks.length ? `<label class="field"><span>Mon deck</span><select data-deck="1"><option value="">Aucun</option>${decks.map((dk) => `<option value="${esc(dk.id)}" ${dk.id === p.deckId ? 'selected' : ''}>${esc(dk.name)}</option>`).join('')}</select></label>` : '';
   const playerHtml = (p, si, pi) => `
+    ${si === 0 && pi === 0 ? deckSel(p) : ''}
     <div class="player">
       ${legendThumb(p.legend, 'leg leg-lg')}
       <div class="player-fields">
@@ -646,6 +908,13 @@ function renderDuelSetup() {
       <button class="btn primary big" type="submit">Commencer</button>
     </form>`;
   const form = $('#duelForm', otherEl);
+  form.addEventListener('change', (e) => {
+    if (!e.target.dataset.deck) return;
+    const dk = deckById(e.target.value), me = d.sides[0][0];
+    me.deckId = dk ? dk.id : '';
+    if (dk) { const lg = BY_ID.get(dk.legendId); if (lg) me.legend = baseLegendName(lg.name); }
+    renderDuelSetup();
+  });
   form.addEventListener('input', (e) => {
     const t = e.target;
     if (t.id === 'target') { d.target = Math.max(1, Number(t.value) || m.target); return; }
@@ -666,11 +935,11 @@ function renderDuelSetup() {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const me = d.sides[0][0];
-    Object.assign(duelPrefs, { me: me.name.trim() || 'Moi', myLegend: me.legend.trim(), mode: d.mode, bestOf: d.bestOf });
+    Object.assign(duelPrefs, { me: me.name.trim() || 'Moi', myLegend: me.legend.trim(), deckId: me.deckId || '', mode: d.mode, bestOf: d.bestOf });
     store.set('rb.duelPrefs', duelPrefs);
     duel = {
       startedAt: new Date().toISOString(), mode: d.mode, target: d.target, bestOf: d.bestOf,
-      sides: d.sides.map((players) => ({ players: players.map((p) => ({ name: p.name.trim() || p.placeholder || 'Moi', legend: legendCard(p.legend) ? baseLegendName(legendCard(p.legend).name) : p.legend.trim() })) })),
+      sides: d.sides.map((players) => ({ players: players.map((p) => ({ name: p.name.trim() || p.placeholder || 'Moi', legend: legendCard(p.legend) ? baseLegendName(legendCard(p.legend).name) : p.legend.trim(), ...(p.deckId ? { deckId: p.deckId } : {}) })) })),
       games: [], undo: [],
     };
     duel.cur = freshGame();
@@ -789,12 +1058,12 @@ function finishMatch() {
   const w = duel.sides.map((_, si) => winsOf(si));
   const best = Math.max(...w);
   const result = w[0] === best ? (w.filter((x) => x === best).length > 1 ? 'draw' : 'win') : 'loss';
-  const p = (pl) => ({ name: pl.name, legend: pl.legend });
+  const p = (pl) => ({ name: pl.name, legend: pl.legend, ...(pl.deckId ? { deckId: pl.deckId } : {}) });
   const record = {
     id: Date.now().toString(36), date: duel.startedAt, endedAt: new Date().toISOString(), mode: duel.mode,
     me: p(duel.sides[0].players[0]), opp: duel.mode === '1v1' ? p(duel.sides[1].players[0]) : null,
     sides: duel.sides.map((s) => ({ players: s.players.map(p) })),
-    bestOf: duel.bestOf, target: duel.target, games: duel.games, wins: w, result,
+    bestOf: duel.bestOf, target: duel.target, games: duel.games, wins: w, result, deckId: duel.sides[0].players[0].deckId || null,
   };
   const matches = store.get('rb.matches', []);
   matches.push(record);
@@ -817,7 +1086,7 @@ function finishMatch() {
 }
 
 // ---------- Historique des matchs ----------
-const histState = Object.assign({ view: 'list', myLegend: '', oppLegend: '', opponent: '', mode: '' }, store.get('rb.histState', {}));
+const histState = Object.assign({ view: 'list', myLegend: '', oppLegend: '', opponent: '', mode: '', deck: '' }, store.get('rb.histState', {}));
 let openMatch = null;
 let confirmDelete = null;
 
@@ -828,7 +1097,8 @@ function normMatch(m) {
   const wins = m.wins || sides.map((_, si) => games.filter((g) => g.winner === si).length);
   const opponents = sides.slice(1).flatMap((s) => s.players);
   const partner = sides[0].players[1] || null;
-  return { ...m, mode: m.mode || '1v1', sides, games, wins, opponents, partner, myLegend: sides[0].players[0].legend || '' };
+  const deck = deckById(m.deckId);
+  return { ...m, mode: m.mode || '1v1', sides, games, wins, opponents, partner, myLegend: sides[0].players[0].legend || '', deckName: deck ? deck.name : '' };
 }
 const allMatches = () => store.get('rb.matches', []).map(normMatch).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 const RESULT_FR = { win: 'Victoire', loss: 'Défaite', draw: 'Égalité' };
@@ -840,7 +1110,8 @@ function filterMatches(ms) {
     (!histState.myLegend || m.myLegend === histState.myLegend) &&
     (!histState.oppLegend || m.opponents.some((p) => p.legend === histState.oppLegend)) &&
     (!histState.opponent || m.opponents.some((p) => p.name === histState.opponent)) &&
-    (!histState.mode || m.mode === histState.mode));
+    (!histState.mode || m.mode === histState.mode) &&
+    (!histState.deck || m.deckName === histState.deck));
 }
 
 function statRows(ms, keysOf) {
@@ -856,23 +1127,25 @@ function statRows(ms, keysOf) {
   return [...map.values()].map((r) => ({ ...r, rate: r.n ? r.w / r.n : 0 })).sort((a, b) => a.rate - b.rate || b.n - a.n);
 }
 
+const deckLegendName = (deckName) => { const d = decks.find((x) => x.name === deckName); const l = d && BY_ID.get(d.legendId); return l ? baseLegendName(l.name) : ''; };
+
 function renderHistory() {
   const all = allMatches();
   const ms = filterMatches(all);
   const sel = (id, label, values, cur) => `<label class="field"><span>${label}</span><select id="${id}"><option value="">Tous</option>${values.map((v) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
-  const views = [['list', 'Matchs'], ['myLegend', 'Mes légendes'], ['oppLegend', 'Légendes adverses'], ['opponent', 'Adversaires']];
+  const views = [['list', 'Matchs'], ['myLegend', 'Mes légendes'], ['deck', 'Mes decks'], ['oppLegend', 'Légendes adverses'], ['opponent', 'Adversaires']];
   const total = statRows(ms, () => ['all'])[0];
-  const nFilters = ['myLegend', 'oppLegend', 'opponent', 'mode'].filter((k) => histState[k]).length;
+  const nFilters = ['myLegend', 'deck', 'oppLegend', 'opponent', 'mode'].filter((k) => histState[k]).length;
   let body;
   if (!all.length) body = '<p class="empty">Aucun match enregistré pour l\'instant. Lance un duel depuis l\'onglet Duel : le résultat arrivera ici automatiquement.</p>';
   else if (!ms.length) body = '<p class="empty">Aucun match ne correspond à ces filtres.</p>';
   else if (histState.view === 'list') body = `<div class="matches">${ms.map(matchHtml).join('')}</div>`;
   else {
-    const keysOf = { myLegend: (m) => [m.myLegend || 'Légende non renseignée'], oppLegend: (m) => m.opponents.map((p) => p.legend || 'Légende non renseignée'), opponent: (m) => m.opponents.map((p) => p.name) }[histState.view];
+    const keysOf = { deck: (m) => [m.deckName || 'Deck non renseigné'], myLegend: (m) => [m.myLegend || 'Légende non renseignée'], oppLegend: (m) => m.opponents.map((p) => p.legend || 'Légende non renseignée'), opponent: (m) => m.opponents.map((p) => p.name) }[histState.view];
     const rows = statRows(ms, keysOf);
     body = `<p class="count">Classé du plus difficile au plus facile. Touche une ligne pour voir les matchs.</p><div class="matches">${rows.map((r) => `
       <button type="button" class="stat-line" data-drill="${esc(r.key)}">
-        ${histState.view === 'opponent' ? '' : legendThumb(r.key)}
+        ${histState.view === 'opponent' ? '' : histState.view === 'deck' ? legendThumb(deckLegendName(r.key)) : legendThumb(r.key)}
         <span class="stat-main"><span class="stat-name">${esc(r.key)}</span><span class="count">${r.n} match${r.n > 1 ? 's' : ''} · ${r.w} V · ${r.l} D${r.d ? ` · ${r.d} É` : ''}</span>
         <span class="bar" aria-hidden="true"><span style="width:${Math.round(r.rate * 100)}%"></span></span></span>
         <span class="rate ${r.rate < 0.5 ? 'bad' : ''}">${Math.round(r.rate * 100)}%</span>
@@ -890,6 +1163,7 @@ function renderHistory() {
       <details class="section" ${nFilters ? 'open' : ''}>
         <summary>Filtres${nFilters ? ` (${nFilters})` : ''}</summary>
         ${sel('f-myLegend', 'Ma légende', uniqSorted(all.map((m) => m.myLegend)), histState.myLegend)}
+        ${sel('f-deck', 'Mon deck', uniqSorted(all.map((m) => m.deckName)), histState.deck)}
         ${sel('f-oppLegend', 'Légende adverse', uniqSorted(all.flatMap((m) => m.opponents.map((p) => p.legend))), histState.oppLegend)}
         ${sel('f-opponent', 'Adversaire', uniqSorted(all.flatMap((m) => m.opponents.map((p) => p.name))), histState.opponent)}
         ${sel('f-mode', 'Mode', uniqSorted(all.map((m) => m.mode)), histState.mode)}
@@ -899,6 +1173,12 @@ function renderHistory() {
     </div>`;
   const page = otherEl.firstElementChild;
   page.addEventListener('change', (e) => {
+    if (e.target.dataset.setdeck) {
+      const ms = store.get('rb.matches', []);
+      const rec = ms.find((x) => x.id === e.target.dataset.setdeck);
+      if (rec) { rec.deckId = e.target.value || null; store.set('rb.matches', ms); renderHistory(); }
+      return;
+    }
     const k = e.target.id?.startsWith('f-') && e.target.id.slice(2);
     if (k) { histState[k] = e.target.value; store.set('rb.histState', histState); renderHistory(); }
   });
@@ -908,9 +1188,9 @@ function renderHistory() {
 function onHistoryClick(e) {
   const b = e.target.closest('[data-view],[data-drill],[data-open],[data-del],#f-reset');
   if (!b) return;
-  if (b.id === 'f-reset') Object.assign(histState, { myLegend: '', oppLegend: '', opponent: '', mode: '' });
+  if (b.id === 'f-reset') Object.assign(histState, { myLegend: '', oppLegend: '', opponent: '', mode: '', deck: '' });
   else if (b.dataset.view) histState.view = b.dataset.view;
-  else if (b.dataset.drill != null) { histState[histState.view] = b.dataset.drill.includes('non renseignée') ? '' : b.dataset.drill; histState.view = 'list'; }
+  else if (b.dataset.drill != null) { histState[histState.view] = /non renseigné/.test(b.dataset.drill) ? '' : b.dataset.drill; histState.view = 'list'; }
   else if (b.dataset.open) openMatch = openMatch === b.dataset.open ? null : b.dataset.open;
   else if (b.dataset.del) {
     if (confirmDelete !== b.dataset.del) { confirmDelete = b.dataset.del; b.textContent = 'Touche encore pour supprimer'; setTimeout(() => { confirmDelete = null; }, 4000); return; }
@@ -930,7 +1210,7 @@ function matchHtml(m) {
       <span class="legs">${legendThumb(m.myLegend)}</span>
       <span class="match-main">
         <span class="match-title"><span class="res">${RESULT_FR[m.result] || ''}</span> ${m.wins.join('–')} <span class="count">· ${esc(MODES[m.mode]?.label || m.mode)}</span></span>
-        <span class="count">contre ${esc(opp)}</span>
+        <span class="count">contre ${esc(opp)}${m.deckName ? ` · ${esc(m.deckName)}` : ''}</span>
         <span class="count">${esc(fmtDate(m.date))}</span>
       </span>
       <span class="legs">${m.opponents.map((p) => legendThumb(p.legend)).join('')}</span>
@@ -939,7 +1219,7 @@ function matchHtml(m) {
       <p><strong>${esc(me)}</strong> : ${esc(m.sides[0].players.map((p) => p.legend || 'légende non renseignée').join(' · '))}</p>
       ${m.sides.slice(1).map((s) => `<p><strong>${esc(s.players.map((p) => p.name).join(' & '))}</strong> : ${esc(s.players.map((p) => p.legend || 'légende non renseignée').join(' · '))}</p>`).join('')}
       <p>${m.games.map((g, i) => `Manche ${i + 1} : ${g.pts.join(' – ')}${g.conceded ? ' (abandon)' : ''}`).join('<br>') || 'Aucune manche jouée'}</p>
-      <p class="count">Decklist : ${m.deckId ? esc(m.deckId) : 'pas encore disponible (arrivera avec les decklists)'}</p>
+      <label class="field"><span>Deck utilisé</span><select data-setdeck="${esc(m.id)}"><option value="">Non renseigné</option>${decks.map((dk) => `<option value="${esc(dk.id)}" ${dk.id === m.deckId ? 'selected' : ''}>${esc(dk.name)}</option>`).join('')}</select></label>
       <button type="button" class="btn danger" data-del="${esc(m.id)}">Supprimer ce match</button>
     </div>` : ''}
   </article>`;
@@ -947,14 +1227,13 @@ function matchHtml(m) {
 
 // ---------- Pages à venir ----------
 const SOON = {
-  decks: ['Decks', 'Ici tu pourras créer et ranger tes decklists.'],
 };
 
 // ---------- Routage ----------
 let listDirty = false;
 function route() {
   const [, page = 'cartes', arg] = location.hash.split('/');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page)));
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page === 'deck' ? 'decks' : page)));
   if (page !== 'duel') document.body.classList.remove('duel-on');
   if (page === 'cartes') {
     otherEl.hidden = true; listEl.hidden = false;
@@ -968,6 +1247,8 @@ function route() {
   else if (page === 'reglages') renderSettings();
   else if (page === 'duel') renderDuel();
   else if (page === 'historique') renderHistory();
+  else if (page === 'decks') { if (arg === 'nouveau') renderPicker('legend', null); else renderDecks(); }
+  else if (page === 'deck') renderDeck(decodeURIComponent(arg || ''), location.hash.split('/')[3]);
   else if (page === 'collection') { if (arg) renderSet(decodeURIComponent(arg)); else renderCollection(); }
   else if (SOON[page]) otherEl.innerHTML = `<div class="soon"><h1>${SOON[page][0]}</h1><p>${SOON[page][1]}</p><p>Bientôt disponible.</p></div>`;
   else { location.hash = '#/cartes'; return; }
