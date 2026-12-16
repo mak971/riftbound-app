@@ -1,0 +1,134 @@
+{
+ "built": "2026-12-16",
+ "documents": [
+  {
+   "id": "core",
+   "kind": "rules",
+   "title": "Core Rules",
+   "date": "2026-10-09",
+   "url": "https://cmsassets.rgpub.io/sanity/files/dsfx7636/news_live/5c7946f7c3b8c6e0faff85ab6dadc6d2e721ea94.pdf",
+   "count": 2494
+  },
+  {
+   "id": "tournament",
+   "kind": "rules",
+   "title": "Tournament Rules",
+   "date": "2026-10-09",
+   "url": "https://cmsassets.rgpub.io/sanity/files/dsfx7636/news_live/861752822d217edf37d9febaeaf77a7d924c1bb6.pdf",
+   "count": 974
+  },
+  {
+   "id": "faq-radiance",
+   "kind": "faq",
+   "title": "Radiance Rules FAQ and Clarifications",
+   "date": "2026-10-26",
+   "url": "https://playriftbound.com/en-us/news/organizedplay/radiance-rules-faq-and-clarifications",
+   "count": 17
+  },
+  {
+   "id": "errata-radiance",
+   "kind": "errata",
+   "title": "Radiance Errata",
+   "date": "2026-10-09",
+   "url": "https://playriftbound.com/en-us/news/announcements/radiance-errata-updates",
+   "count": 5
+  },
+  {
+   "id": "errata-vendetta",
+   "kind": "errata",
+   "title": "Vendetta Errata",
+   "date": "2026-07-23",
+   "url": "https://playriftbound.com/en-us/news/announcements/vendetta-errata-updates",
+   "count": 9
+  },
+  {
+   "id": "errata-unleashed",
+   "kind": "errata",
+   "title": "Unleashed Errata",
+   "date": "2026-04-03",
+   "url": "https://playriftbound.com/en-us/news/rules-and-releases/unleashed-errata-updates",
+   "count": 9
+  },
+  {
+   "id": "errata-spiritforged",
+   "kind": "errata",
+   "title": "Spiritforged Errata",
+   "date": "2026-01-14",
+   "url": "https://riftbound.leagueoflegends.com/en-us/news/rules-and-releases/riftbound-spiritforged-errata/",
+   "count": 17
+  },
+  {
+   "id": "errata-origins",
+   "kind": "errata",
+   "title": "Origins Errata",
+   "date": "2025-10-28",
+   "url": "https://riftbound.leagueoflegends.com/en-us/news/rules-and-releases/riftbound-origins-card-errata/",
+   "count": 32
+  },
+  {
+   "id": "patch-radiance",
+   "kind": "patch",
+   "title": "Core Rules Patch Notes: Radiance",
+   "date": "2026-10-09",
+   "url": "https://playriftbound.com/en-us/news/announcements/core-rules-radiance-patch-notes-effective-october-16-2026",
+   "count": 35
+  },
+  {
+   "id": "patch-vendetta",
+   "kind": "patch",
+   "title": "Core Rules Patch Notes: Vendetta",
+   "date": "2026-07-17",
+   "url": "https://playriftbound.com/en-us/news/announcements/core-rules-vendetta-patch-notes",
+   "count": 38
+  },
+  {
+   "id": "patch-unleashed",
+   "kind": "patch",
+   "title": "Core Rules Patch Notes: Unleashed",
+   "date": "2026-03-30",
+   "url": "https://riftbound.leagueoflegends.com/en-us/news/rules-and-releases/riftbound-core-rules-unleashed-patch-notes/",
+   "count": 46
+  },
+  {
+   "id": "patch-spiritforged",
+   "kind": "patch",
+   "title": "Core Rules Patch Notes: Spiritforged",
+   "date": "2025-12-05",
+   "url": "https://riftbound.leagueoflegends.com/en-us/news/rules-and-releases/riftbound-core-rules-spiritforged-patch-notes/",
+   "count": 56
+  },
+  {
+   "id": "patch-origins",
+   "kind": "patch",
+   "title": "Core Rules Patch Notes: first update (Origins)",
+   "date": "2025-10-24",
+   "url": "https://riftbound.leagueoflegends.com/en-us/news/rules-and-releases/riftbound-core-rules-patch-notes/",
+   "count": 39
+  },
+  {
+   "id": "banlist",
+   "kind": "banlist",
+   "title": "Ban list update (effective November 23, 2026)",
+   "date": "2026-11-13",
+   "url": "https://playriftbound.com/en-us/news/announcements/radiance-ban-list-updates-effective-november-23-2026",
+   "count": 1
+  },
+  {
+   "id": "legality",
+   "kind": "banlist",
+   "title": "Rules Hub: format legality",
+   "date": "2026-07-17",
+   "url": "https://playriftbound.com/en-us/rules-hub/",
+   "count": 1
+  },
+  {
+   "id": "rulings",
+   "kind": "community",
+   "title": "Community rulings (riftboundfaq.com, unofficial)",
+   "date": "2026-11-03",
+   "url": "https://www.riftboundfaq.com/",
+   "count": 167,
+   "license": "CC BY-SA 4.0"
+  }
+ ]
+}

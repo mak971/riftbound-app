@@ -60,6 +60,7 @@ const icon = (name) => ({
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  scale: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg>',
   filter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
 }[name]);
 
@@ -170,6 +171,7 @@ function buildList() {
       <div class="title-row">
         <h1>Cartes</h1>
         <span class="count" id="count"></span>
+        <a class="icon-btn" href="#/arbitre" aria-label="Arbitre IA">${icon('scale')}</a>
         <a class="icon-btn" href="#/reglages" aria-label="Réglages">${icon('gear')}</a>
       </div>
       <label class="search">
@@ -297,6 +299,7 @@ function renderDetail(id) {
     <div class="detail-top">
       <button type="button" class="icon-btn" id="back" aria-label="Retour">${icon('back')}</button>
       <span class="spacer"></span>
+      <a class="icon-btn" href="#/arbitre/carte/${c.id}" aria-label="Demander à l'arbitre">${icon('scale')}</a>
       <a class="icon-btn" href="#/reglages" aria-label="Réglages de la fiche">${icon('gear')}</a>
     </div>
     <article class="detail">
@@ -311,6 +314,7 @@ function renderDetail(id) {
         ${F.rarity ? `<span class="pill">${esc(RARITY_FR[c.rarity] || c.rarity)}</span>` : ''}
       </div>
       ${F.text && c.text.length ? `<div class="rules">${c.text.map((p) => `<p>${renderRules(p)}</p>`).join('')}</div>` : ''}
+      <a class="btn arb-ask" href="#/arbitre/carte/${c.id}">${icon('scale')} Poser une question sur cette carte</a>
       ${F.flavour && c.flavour ? `<p class="flavour">« ${esc(c.flavour.replace(/^"|"$/g, ''))} »</p>` : ''}
       <div class="facts">
         ${F.set ? `<span>${esc(c.setName)} · n° ${esc(c.num)} · ${esc(c.rid.toUpperCase())}</span>` : ''}
@@ -360,6 +364,7 @@ function renderSettings() {
         <div class="progress" hidden id="dlBar"><div></div></div>
         <p id="dlMsg" aria-live="polite"></p>
       </div>
+      <div id="arbSettings">${arbKeyHtml().replace('<h2>Clé API Claude</h2>', '<h2>Arbitre IA</h2>')}</div>
       <div class="section">
         <h2>Données des cartes</h2>
         <p>${CARDS.length} cartes · source : RiftHunt (données officielles de Riot, tous les sets dont Radiance). Textes en anglais.</p>
@@ -373,6 +378,7 @@ function renderSettings() {
   $('#dlImgs', otherEl).addEventListener('click', () => downloadImages(thumbUrl, 'Toutes les miniatures sont disponibles hors connexion.'));
   $('#dlLarge', otherEl).addEventListener('click', () => downloadImages(largeUrl, 'Toutes les grandes illustrations sont disponibles hors connexion.'));
   $('#update', otherEl).addEventListener('click', updateCards);
+  bindKeyForm();
 }
 
 function onSettingsChange(e) {
@@ -1035,7 +1041,7 @@ function renderDuelSetup() {
   const sideTitle = (si) => d.mode === '2v2' ? (si === 0 ? 'Mon équipe' : 'Équipe adverse') : si === 0 ? 'Moi' : (m.sides.length > 2 ? `Adversaire ${si}` : 'Adversaire');
   otherEl.innerHTML = `
     <form class="page" id="duelForm" autocomplete="off">
-      <div class="title-row"><h1>Duel</h1><a class="btn" href="#/historique" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Historique</a></div>
+      <div class="title-row"><h1>Duel</h1><a class="btn arb-ask" href="#/arbitre">${icon('scale')} Arbitre</a><a class="btn" href="#/historique" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Historique</a></div>
       <div class="section">
         <h2>Mode de jeu</h2>
         <div class="chips" style="flex-wrap:wrap">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="chip${k === d.mode ? ' on' : ''}" data-mode="${k}" aria-pressed="${k === d.mode}">${v.label}</button>`).join('')}</div>
@@ -1140,6 +1146,7 @@ function renderDuelBoard() {
       ${top}
       <div class="mid">
         <button type="button" class="mid-btn" data-act="undo" ${duel.undo.length ? '' : 'disabled'}>Annuler</button>
+        <a class="mid-btn mid-arb" href="#/arbitre/duel" aria-label="Arbitre">${icon('scale')}</a>
         <span class="mid-info">${MODES[duel.mode].label} · ${duel.bestOf > 1 ? `Manche ${duel.games.length + 1} · ${score}` : 'Partie unique'}</span>
         <button type="button" class="mid-btn" data-act="menu">Terminer</button>
       </div>
@@ -1379,7 +1386,7 @@ const SOON = {
 let listDirty = false;
 function route() {
   const [, page = 'cartes', arg] = location.hash.split('/');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' ? 'duel' : page)));
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' || page === 'arbitre' || page === 'regles' ? 'duel' : page)));
   if (page !== 'duel') document.body.classList.remove('duel-on');
   if (page === 'cartes') {
     otherEl.hidden = true; listEl.hidden = false;
@@ -1393,6 +1400,8 @@ function route() {
   else if (page === 'reglages') renderSettings();
   else if (page === 'duel') renderDuel();
   else if (page === 'historique') renderHistory();
+  else if (page === 'arbitre') renderArbiter(arg, location.hash.split('/')[3]);
+  else if (page === 'regles') renderRulesLib(arg, location.hash.split('/')[3]);
   else if (page === 'decks') { if (arg === 'nouveau') renderPicker('legend', null); else if (arg === 'import') renderImport(); else renderDecks(); }
   else if (page === 'deck') renderDeck(decodeURIComponent(arg || ''), location.hash.split('/')[3]);
   else if (page === 'collection') { if (arg) renderSet(decodeURIComponent(arg)); else renderCollection(); }
@@ -1426,4 +1435,5 @@ if ('serviceWorker' in navigator) {
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
 }
-start();
+// On démarre une fois tous les scripts chargés (l'arbitre est dans un fichier à part).
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

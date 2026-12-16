@@ -1,9 +1,10 @@
 /* Service worker : rend l'appli utilisable hors connexion. */
-const VERSION = 'v11';
+const VERSION = 'v12';
 const SHELL = `rb-shell-${VERSION}`;
 const IMG = 'rb-img-v1';
 const FONTS = 'rb-fonts-v1';
-const SHELL_FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'manifest.webmanifest', 'data/cards.json', 'data/aliases.json',
+const SHELL_FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/arbiter.js', 'manifest.webmanifest', 'data/cards.json', 'data/aliases.json',
+  'data/rules/index.json', 'data/rules/core.json', 'data/rules/tournament.json', 'data/rules/docs.json', 'data/rules/rulings.json',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png'];
 
 self.addEventListener('install', (e) => {
