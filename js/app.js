@@ -364,6 +364,7 @@ function renderSettings() {
         <div class="progress" hidden id="dlBar"><div></div></div>
         <p id="dlMsg" aria-live="polite"></p>
       </div>
+      ${accountSummaryHtml()}
       <div id="arbSettings">${arbKeyHtml().replace('<h2>Clé API Claude</h2>', '<h2>Arbitre IA</h2>')}</div>
       <div class="section">
         <h2>Données des cartes</h2>
@@ -1386,7 +1387,7 @@ const SOON = {
 let listDirty = false;
 function route() {
   const [, page = 'cartes', arg] = location.hash.split('/');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' || page === 'arbitre' || page === 'regles' ? 'duel' : page)));
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' || page === 'compte' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' || page === 'arbitre' || page === 'regles' ? 'duel' : page)));
   if (page !== 'duel') document.body.classList.remove('duel-on');
   if (page === 'cartes') {
     otherEl.hidden = true; listEl.hidden = false;
@@ -1398,6 +1399,7 @@ function route() {
   listEl.hidden = true; otherEl.hidden = false;
   if (page === 'carte') renderDetail(arg);
   else if (page === 'reglages') renderSettings();
+  else if (page === 'compte') renderAccount();
   else if (page === 'duel') renderDuel();
   else if (page === 'historique') renderHistory();
   else if (page === 'arbitre') renderArbiter(arg, location.hash.split('/')[3]);
