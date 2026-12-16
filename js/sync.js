@@ -5,7 +5,7 @@
 'use strict';
 
 // Projet Supabase de l'appli. La clé « publishable » est publique par conception : la table est protégée par RLS.
-const SYNC_CONF = { url: '', key: '' };
+const SYNC_CONF = { url: 'https://qlndlrqwaqzzgdznuwsw.supabase.co', key: 'sb_publishable_JgBp0BEGsu1E0lQAiL6MFg_tdXjNrNR' };
 const SYNC_ON = () => !!(SYNC_CONF.url && SYNC_CONF.key);
 
 const SYNC_KEYS = { 'rb.owned': 'owned', 'rb.decks': 'deck', 'rb.matches': 'match', 'rb.settings': 'pref', 'rb.duelPrefs': 'pref', 'rb.quickAdd': 'pref' };
