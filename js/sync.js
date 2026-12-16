@@ -203,6 +203,7 @@ const authError = (e) => {
   if (/already registered|already been registered/i.test(m)) return 'Un compte existe déjà avec cette adresse : connecte-toi.';
   if (/rate limit/i.test(m)) return 'Trop d\'e-mails envoyés pour le moment. Réessaie dans une heure.';
   if (/password/i.test(m) && /(6|characters|short|weak)/i.test(m)) return 'Mot de passe trop court ou trop simple (8 caractères minimum conseillés).';
+  if (/provider is not enabled|unsupported provider/i.test(m)) return 'La connexion Google n\'est pas encore activée dans Supabase.';
   if (/fetch|network/i.test(m)) return 'Pas de connexion. Réessaie avec du réseau.';
   return m;
 };
@@ -249,7 +250,9 @@ async function renderAccount() {
     body = `<form class="section" id="acctForm" data-mode="login" autocomplete="on">
       <h2>Se connecter</h2>
       <p>Un seul compte pour ton téléphone et ton PC. Ce qui est déjà sur cet appareil est fusionné avec le compte à la première connexion.</p>
-      <label class="field"><span>E-mail</span><input id="acEmail" type="email" autocomplete="email" required></label>
+      <button type="button" class="btn google" data-act="google"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1 .7-2.4 1.1-4 1.1-3.1 0-5.7-2.1-6.6-4.9h-4v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.4 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4A12 12 0 0 0 1.4 6.6l4 3.1C6.3 6.9 8.9 4.8 12 4.8z"/></svg>Continuer avec Google</button>
+      <p style="text-align:center">ou avec ton e-mail</p>
+      <label class="field"><span>E-mail</span><input id="acEmail" type="email" autocomplete="email"></label>
       <label class="field"><span>Mot de passe</span><input id="acPass" type="password" autocomplete="current-password" minlength="8"></label>
       <button type="submit" class="btn primary" data-act="login">Se connecter</button>
       <button type="button" class="btn" data-act="signup">Créer un compte</button>
@@ -291,6 +294,14 @@ async function renderAccount() {
         const { error } = await sync.sb.auth.updateUser({ password });
         if (error) throw error;
         sync.recovery = false; say('Mot de passe changé.'); renderAccount(); return;
+      }
+      if (act === 'google') {
+        say('Ouverture de Google…');
+        const st = await (await fetch(`${SYNC_CONF.url}/auth/v1/settings`, { headers: { apikey: SYNC_CONF.key } })).json();
+        if (!st.external?.google) return say('La connexion Google n\'est pas encore activée dans Supabase.');
+        const { error } = await sync.sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirect } });
+        if (error) throw error;
+        return;
       }
       if (!email) return say('Indique ton e-mail.');
       if (act === 'reset') {

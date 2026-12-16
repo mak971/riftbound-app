@@ -325,3 +325,4 @@ a.cite { display: inline-block; margin: 0 2px; padding: 0 6px; border-radius: 6p
 .doc-chunk p, .ruling p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
 .ruling b { display: block; font-size: 14px; margin: 6px 0 4px; }
 #libDocs { display: flex; flex-direction: column; gap: 14px; }
+.btn.google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; border-color: #fff; font-weight: 600; }
