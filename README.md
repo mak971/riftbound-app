@@ -1,4 +1,6 @@
-# Riftbound · Ma base de cartes
+# Michui Rift
+
+Appli perso pour Riftbound : cartes, collection, decks, duels, historique, règles et arbitre IA.
 
 Appli web installable (PWA) pour Android et PC : toutes les cartes Riftbound, recherche par mot-clé, filtres, fiche carte personnalisable, compteur de collection. Fonctionne hors connexion.
 

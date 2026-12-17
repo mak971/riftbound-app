@@ -2,8 +2,11 @@
    Numérotation : majeure = l'appli change de dimension, mineure = nouvelle fonction, correctif = amélioration ou correction. */
 'use strict';
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.2.1';
 const CHANGELOG = [
+  { v: '2.2.1', date: '2026-12-17', title: 'L\'appli s\'appelle Michui Rift', items: [
+    'Nouveau nom de l\'appli : Michui Rift.',
+  ] },
   { v: '2.2.0', date: '2026-12-17', title: 'Nouveautés dans les Réglages', items: [
     'Historique des versions de l\'appli consultable dans les Réglages.',
     'Numéro de version affiché en bas des Réglages.',

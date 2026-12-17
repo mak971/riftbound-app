@@ -1,7 +1,7 @@
 {
-  "name": "Riftbound · Ma base de cartes",
-  "short_name": "Riftbound",
-  "description": "Ma collection, mes decks et toutes les cartes Riftbound, hors connexion.",
+  "name": "Michui Rift",
+  "short_name": "Michui Rift",
+  "description": "Michui Rift : collection, decks, duels et règles de Riftbound, même hors connexion.",
   "lang": "fr",
   "start_url": "./#/cartes",
   "scope": "./",

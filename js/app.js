@@ -1,4 +1,4 @@
-/* Riftbound · Ma base de cartes — appli mobile hors connexion (PWA, sans framework). */
+/* Michui Rift — appli mobile hors connexion (PWA, sans framework). */
 'use strict';
 
 // ---------- Constantes ----------
@@ -373,7 +373,7 @@ function renderSettings() {
         <button type="button" class="btn" id="update">Chercher de nouvelles cartes</button>
         <p id="upMsg" aria-live="polite"></p>
       </div>
-      <p class="app-version">Riftbound · Ma base de cartes · version ${esc(APP_VERSION)}</p>
+      <p class="app-version">Michui Rift · version ${esc(APP_VERSION)}</p>
     </div>`;
   $('#back', otherEl).addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = '#/cartes'; });
   otherEl.addEventListener('change', onSettingsChange);
