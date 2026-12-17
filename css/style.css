@@ -326,3 +326,11 @@ a.cite { display: inline-block; margin: 0 2px; padding: 0 6px; border-radius: 6p
 .ruling b { display: block; font-size: 14px; margin: 6px 0 4px; }
 #libDocs { display: flex; flex-direction: column; gap: 14px; }
 .btn.google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; border-color: #fff; font-weight: 600; }
+.cl ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.cl li { margin-bottom: 3px; }
+.cl-head { display: flex; align-items: center; gap: 8px; }
+.cl-v { font-family: Cinzel, serif; font-weight: 700; color: var(--accent); font-size: 17px; }
+.cl-k { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--muted); }
+.cl-k.major { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.cl-d { margin-left: auto; font-size: 12px; color: var(--muted); }
+.app-version { text-align: center; font-size: 12px; color: var(--muted); margin: 0; }

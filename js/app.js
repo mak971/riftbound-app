@@ -365,6 +365,7 @@ function renderSettings() {
         <p id="dlMsg" aria-live="polite"></p>
       </div>
       ${accountSummaryHtml()}
+      ${changelogSummaryHtml()}
       <div id="arbSettings">${arbKeyHtml().replace('<h2>Clé API Claude</h2>', '<h2>Arbitre IA</h2>')}</div>
       <div class="section">
         <h2>Données des cartes</h2>
@@ -372,6 +373,7 @@ function renderSettings() {
         <button type="button" class="btn" id="update">Chercher de nouvelles cartes</button>
         <p id="upMsg" aria-live="polite"></p>
       </div>
+      <p class="app-version">Riftbound · Ma base de cartes · version ${esc(APP_VERSION)}</p>
     </div>`;
   $('#back', otherEl).addEventListener('click', () => { if (history.length > 1) history.back(); else location.hash = '#/cartes'; });
   otherEl.addEventListener('change', onSettingsChange);
@@ -1387,7 +1389,7 @@ const SOON = {
 let listDirty = false;
 function route() {
   const [, page = 'cartes', arg] = location.hash.split('/');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' || page === 'compte' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' || page === 'arbitre' || page === 'regles' ? 'duel' : page)));
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' || page === 'compte' || page === 'nouveautes' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' || page === 'arbitre' || page === 'regles' ? 'duel' : page)));
   if (page !== 'duel') document.body.classList.remove('duel-on');
   if (page === 'cartes') {
     otherEl.hidden = true; listEl.hidden = false;
@@ -1400,6 +1402,7 @@ function route() {
   if (page === 'carte') renderDetail(arg);
   else if (page === 'reglages') renderSettings();
   else if (page === 'compte') renderAccount();
+  else if (page === 'nouveautes') renderChangelog();
   else if (page === 'duel') renderDuel();
   else if (page === 'historique') renderHistory();
   else if (page === 'arbitre') renderArbiter(arg, location.hash.split('/')[3]);
