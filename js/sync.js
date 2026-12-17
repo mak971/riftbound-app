@@ -111,6 +111,9 @@ async function pullRemote() {
     const k = `${r.kind}|${r.id}`, d = sync.state.dirty[k];
     if (d && d.changed_at > Number(r.changed_at)) continue; // la version locale est plus récente : elle sera envoyée
     delete sync.state.dirty[k];
+    // Nos propres envois reviennent lors de la synchro suivante : s'ils sont identiques à l'état local, rien à faire.
+    const known = (sync.state.shadow[r.kind] || {})[r.id];
+    if (r.deleted ? known === undefined : known === syncHash(r.data)) continue;
     apply.push(r);
   }
   if (rows.length) sync.state.lastPull = rows[rows.length - 1].updated_at;
@@ -156,7 +159,9 @@ function refreshAfterSync() {
   if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return;
   if (location.hash.startsWith('#/duel') && duel) return;
   if (location.hash.startsWith('#/arbitre') || location.hash.startsWith('#/compte')) return;
+  const y = window.scrollY;
   route();
+  window.scrollTo(0, y); // on reste au même endroit de la page
 }
 
 // Première connexion sur cet appareil : tout ce qui est déjà ici est fusionné avec le compte (le compte gagne en cas de doublon).
