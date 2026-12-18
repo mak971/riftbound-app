@@ -334,3 +334,15 @@ a.cite { display: inline-block; margin: 0 2px; padding: 0 6px; border-radius: 6p
 .cl-k.major { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .cl-d { margin-left: auto; font-size: 12px; color: var(--muted); }
 .app-version { text-align: center; font-size: 12px; color: var(--muted); margin: 0; }
+.meta-list { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.meta-list:first-of-type { border-top: 0; }
+.meta-list-head { display: flex; gap: 10px; align-items: center; }
+.place { flex: none; min-width: 52px; text-align: center; padding: 4px 8px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; }
+.meta-cards { white-space: pre-wrap; font-size: 12.5px !important; color: var(--ink) !important; margin-top: 6px !important; }
+.meta-list .btn.small { align-self: flex-start; }
+.mu-row { display: grid; grid-template-columns: 1fr 80px 42px 34px; gap: 8px; align-items: center; font-size: 13px; }
+.mu-row small { color: var(--muted); text-align: right; }
+.mu-bar { height: 8px; border-radius: 4px; background: var(--field); overflow: hidden; }
+.mu-bar span { display: block; height: 100%; border-radius: 4px; }
+.meta-ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.55; }
+.meta-ul a { color: var(--ink); }

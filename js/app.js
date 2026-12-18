@@ -698,7 +698,7 @@ function renderDecks() {
   otherEl.innerHTML = `
     <div class="page">
       <div class="title-row"><h1>Decks</h1></div>
-      <div class="btn-row"><a class="btn primary" href="#/decks/nouveau" style="display:inline-flex;align-items:center;text-decoration:none">Nouveau deck</a><a class="btn" href="#/decks/import" style="display:inline-flex;align-items:center;text-decoration:none">Importer une liste</a></div>
+      <div class="btn-row"><a class="btn primary" href="#/decks/nouveau" style="display:inline-flex;align-items:center;text-decoration:none">Nouveau deck</a><a class="btn" href="#/decks/import" style="display:inline-flex;align-items:center;text-decoration:none">Importer une liste</a><a class="btn" href="#/meta" style="display:inline-flex;align-items:center;text-decoration:none">Méta du set</a></div>
       ${decks.length ? `<div class="matches">${decks.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((d) => {
         const leg = BY_ID.get(d.legendId), issues = validateDeck(d), miss = missingCards(d).reduce((a, x) => a + x.need, 0);
         return `<a class="stat-line" href="#/deck/${esc(d.id)}" style="text-decoration:none;color:inherit">
@@ -806,6 +806,7 @@ function renderDeck(id, sub) {
         ${issues.length ? `<ul class="issues">${issues.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p>Ce deck respecte les règles de construction officielles.</p>'}
         ${miss.length ? `<details><summary class="count" style="cursor:pointer">Il te manque ${miss.reduce((a, x) => a + x.need, 0)} carte(s) dans ta collection</summary><p style="margin-top:6px">${esc(miss.map((x) => `${x.need}× ${x.name}`).join(', '))}</p></details>` : '<p>Tu possèdes toutes les cartes de ce deck.</p>'}
       </div>
+      ${deckMetaHtml(d)}
       <div class="section">
         <h2>Champion choisi</h2>
         ${champs.length ? `<select id="champ" aria-label="Champion choisi"><option value="">Choisir…</option>${champs.map((c) => `<option value="${c.id}" ${c.id === d.championId ? 'selected' : ''}>${esc(c.name)} (${c.energy ?? '–'})</option>`).join('')}</select>` : '<p>Aucun champion trouvé pour cette légende.</p>'}
@@ -1389,7 +1390,7 @@ const SOON = {
 let listDirty = false;
 function route() {
   const [, page = 'cartes', arg] = location.hash.split('/');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' || page === 'compte' || page === 'nouveautes' ? 'cartes' : page === 'deck' ? 'decks' : page === 'historique' || page === 'arbitre' || page === 'regles' ? 'duel' : page)));
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (page === 'carte' || page === 'reglages' || page === 'compte' || page === 'nouveautes' ? 'cartes' : page === 'deck' || page === 'meta' ? 'decks' : page === 'historique' || page === 'arbitre' || page === 'regles' ? 'duel' : page)));
   if (page !== 'duel') document.body.classList.remove('duel-on');
   if (page === 'cartes') {
     otherEl.hidden = true; listEl.hidden = false;
@@ -1403,6 +1404,7 @@ function route() {
   else if (page === 'reglages') renderSettings();
   else if (page === 'compte') renderAccount();
   else if (page === 'nouveautes') renderChangelog();
+  else if (page === 'meta') renderMeta(arg);
   else if (page === 'duel') renderDuel();
   else if (page === 'historique') renderHistory();
   else if (page === 'arbitre') renderArbiter(arg, location.hash.split('/')[3]);

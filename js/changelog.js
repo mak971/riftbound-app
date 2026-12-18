@@ -2,8 +2,14 @@
    Numérotation : majeure = l'appli change de dimension, mineure = nouvelle fonction, correctif = amélioration ou correction. */
 'use strict';
 
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.3.0';
 const CHANGELOG = [
+  { v: '2.3.0', date: '2026-12-18', title: 'Méta et conseils de deckbuilding', items: [
+    'Méta du set en cours par légende : taux de victoire, cartes incontournables, meilleures listes de tournoi et matchups (données BoundRift, mises à jour chaque semaine, consultables hors connexion).',
+    'Une liste de tournoi se copie dans tes decks en un geste.',
+    'Dans l\'éditeur de deck : incontournables absents, choix peu joués en tournoi et cartes à compléter dans ta collection.',
+    'Conseiller IA : analyse d\'un deck par rapport au méta, à tes résultats et à ta collection, avec des échanges de cartes précis.',
+  ] },
   { v: '2.2.1', date: '2026-12-17', title: 'L\'appli s\'appelle Michui Rift', items: [
     'Nouveau nom de l\'appli : Michui Rift.',
   ] },

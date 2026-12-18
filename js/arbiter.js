@@ -262,9 +262,11 @@ How to work:
 - To compare rules versions, use the patch notes: they say what changed in each update and when. Older full rules documents are not available, so say so if asked for exact old wording.
 - Every rules claim must be backed by a citation of the passages you were given. If the sources do not settle the question, say so clearly and give the most likely ruling, labelled as such. Never invent rule numbers or card text.
 
+Deckbuilding coach mode: when the player shares a deck, also act as a deckbuilding coach. Base your advice on the tournament meta data given (card play rates, top lists, matchup win rates for the current set), the player's own match history and collection, and the deck construction rules (Core Rules 103: verify with get_rules when relevant; never suggest an illegal deck or a banned card). Give concrete swaps (card out -> card in, with counts) so the deck stays at the same size, explain each one in a sentence, note which suggested cards the player does not own, and keep the player's own style in mind instead of simply copying the top list. Rules citations are only needed for rules claims, not for meta statistics.
+
 Answer format (Markdown, mobile screen, concise):
-**Réponse :** one or two sentences with the ruling.
-**Explication :** the reasoning, step by step when useful.
+For rules questions: **Réponse :** one or two sentences with the ruling, then **Explication :** the reasoning, step by step when useful.
+For deck advice: **Bilan :** a short assessment, **Changements proposés :** a list of swaps, then **Plan de jeu :** two or three tips for the difficult matchups.
 Mention the official sources by name and date when relevant (e.g. FAQ Radiance du 26/10/2026, erratum Origins). End with a short warning only if the ruling is uncertain or relies on unofficial sources.`;
 }
 
@@ -303,9 +305,11 @@ function buildUserContent(q) {
     duelText = duelSnapshot() || '';
     for (const s of duel?.sides || []) for (const p of s.players) { const l = legendCard(p.legend); if (l) cardIds.add(l.id); }
   }
+  let deckText = '';
+  for (const c of arb.ctx) if (c.type === 'deck' && deckById(c.id)) { const d = deckById(c.id); deckText += `${deckAdviceContext(d)}\n\n`; if (d.legendId) cardIds.add(d.legendId); if (d.championId) cardIds.add(d.championId); }
   for (const id of [...cardIds].slice(0, 8)) { const c = BY_ID.get(id); if (c) blocks.push(...cardBlocks(c)); }
   for (const c of searchRules(q, { limit: 4 })) blocks.push(chunkResult(c));
-  const text = [duelText && `Current game state:\n${duelText}`, `Question: ${q}`].filter(Boolean).join('\n\n');
+  const text = [deckText && `Deck to analyse (deckbuilding advice requested):\n${deckText.trim()}`, duelText && `Current game state:\n${duelText}`, `Question: ${q}`].filter(Boolean).join('\n\n');
   blocks.push({ type: 'text', text });
   return blocks;
 }
@@ -462,7 +466,7 @@ function answerHtml(turn) {
 function turnHtml(turn, i) {
   const live = turn === arb.live;
   const { body, sources } = answerHtml(turn);
-  const ctx = turn.ctx.map((c) => c.type === 'card' ? (BY_ID.get(c.id)?.name || 'Carte') : 'État du duel').map((t) => `<span class="pill">${esc(t)}</span>`).join('');
+  const ctx = turn.ctx.map((c) => c.type === 'card' ? (BY_ID.get(c.id)?.name || 'Carte') : c.type === 'deck' ? `Deck : ${deckById(c.id)?.name || '?'}` : 'État du duel').map((t) => `<span class="pill">${esc(t)}</span>`).join('');
   return `<div class="arb-turn" data-i="${i}">
     <div class="arb-q">${ctx ? `<div class="pills">${ctx}</div>` : ''}<p>${esc(turn.q)}</p></div>
     <div class="arb-a">
@@ -494,8 +498,16 @@ function updateLive() {
 function renderArbiter(arg, extra) {
   if (arg === 'carte' && extra && BY_ID.has(extra) && !arb.ctx.some((c) => c.type === 'card' && c.id === extra)) { arb.ctx.push({ type: 'card', id: extra }); history.replaceState(null, '', '#/arbitre'); }
   if (arg === 'duel' && duel && !arb.ctx.some((c) => c.type === 'duel')) { arb.ctx.push({ type: 'duel' }); history.replaceState(null, '', '#/arbitre'); }
+  let prefill = '';
+  if (arg === 'deck' && extra && deckById(extra)) {
+    if (!arb.ctx.some((c) => c.type === 'deck' && c.id === extra)) arb.ctx.push({ type: 'deck', id: extra });
+    prefill = 'Analyse ce deck par rapport au méta et à mes résultats, et propose des changements précis : cartes à ajouter et à retirer, avec les raisons.';
+    history.replaceState(null, '', '#/arbitre');
+    loadMeta().catch(() => {});
+  }
   const t = arb.conv.turns;
-  const ctxChips = arb.ctx.map((c, i) => `<button type="button" class="chip on" data-unctx="${i}" aria-label="Retirer">${esc(c.type === 'card' ? (BY_ID.get(c.id)?.name || 'Carte') : 'État du duel')} ×</button>`).join('');
+  const ctxLabel = (c) => (c.type === 'card' ? (BY_ID.get(c.id)?.name || 'Carte') : c.type === 'deck' ? `Deck : ${deckById(c.id)?.name || '?'}` : 'État du duel');
+  const ctxChips = arb.ctx.map((c, i) => `<button type="button" class="chip on" data-unctx="${i}" aria-label="Retirer">${esc(ctxLabel(c))} ×</button>`).join('');
   const noKey = !arbSettings.key;
   otherEl.innerHTML = `
     <div class="detail-top">
@@ -514,7 +526,7 @@ function renderArbiter(arg, extra) {
       <div id="arbTurns">${t.map(turnHtml).join('')}</div>
       ${noKey ? '' : `<form id="arbForm" class="arb-form" autocomplete="off">
         ${ctxChips ? `<div class="chips" style="flex-wrap:wrap">${ctxChips}</div>` : ''}
-        <textarea id="arbQ" rows="3" placeholder="${t.length ? 'Question suivante (l\'arbitre garde le contexte)…' : 'Ta question, en français. Les noms de cartes en anglais.'}" ${arb.busy ? 'disabled' : ''}></textarea>
+        <textarea id="arbQ" rows="3" data-prefill="${esc(prefill)}" placeholder="${t.length ? 'Question suivante (l\'arbitre garde le contexte)…' : 'Ta question, en français. Les noms de cartes en anglais.'}" ${arb.busy ? 'disabled' : ''}></textarea>
         <div class="arb-actions">
           ${duel && !arb.ctx.some((c) => c.type === 'duel') ? '<button type="button" class="btn small" id="arbDuel">Joindre l\'état du duel</button>' : '<span></span>'}
           ${arb.busy ? '<button type="button" class="btn" id="arbStop">Arrêter</button>' : '<button type="submit" class="btn primary">Demander</button>'}
@@ -531,6 +543,7 @@ function renderArbiter(arg, extra) {
   const form = $('#arbForm', otherEl);
   if (form) {
     const ta = $('#arbQ', otherEl);
+    if (ta.dataset.prefill) ta.value = ta.dataset.prefill;
     form.addEventListener('submit', (e) => { e.preventDefault(); askArbiter(ta.value); });
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); askArbiter(ta.value); } });
   }

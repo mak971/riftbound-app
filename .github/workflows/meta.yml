@@ -1,0 +1,30 @@
+# Met à jour chaque lundi l'instantané du méta (data/meta.json) à partir de BoundRift, puis republie le site.
+name: Mise à jour du méta
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Construire data/meta.json
+        run: python3 tools/build_meta.py
+      - name: Publier si les données ont changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet data/meta.json; then echo "Aucun changement"; exit 0; fi
+          git config user.name "michui-rift-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/meta.json
+          git commit -m "Méta : mise à jour hebdomadaire des données de tournoi"
+          git push
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
